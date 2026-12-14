@@ -5,6 +5,7 @@ import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.platform.Toast
 import app.absentmotion.editor.selectAll
 import app.absentmotion.editor.removeAllBookmarks
+import app.absentmotion.editor.keyframedRefs
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,9 +50,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import app.absentmotion.editor.MultiSelect
+import app.absentmotion.editor.moveClipEdges
 import app.absentmotion.editor.openCrop
 import app.absentmotion.editor.keepCopy
+import app.absentmotion.editor.replaceLayerMedia
+import app.absentmotion.media.mediaDeclaration
 import app.absentmotion.model.replaceMedia
+import app.absentmotion.platform.rememberMediaPicker
 import app.absentmotion.model.remapped
 import app.absentmotion.model.outlineShape
 import app.absentmotion.audio.soundUri
@@ -205,10 +210,32 @@ internal fun MenuRow(
 internal fun LayerMenu(state: EditorState, position: PopupPositionProvider = RightEdge { it.bottom }, onDismiss: () -> Unit) {
     val scope = LocalEditorScope.current
     var mediaInfo by remember { mutableStateOf(false) }
+    var replacing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val media = state.selectedLayer?.mediaFill
     val video = media?.takeIf { it.video }
     val mediaRecord = media?.let { state.scene.media(it.uri) }
+    val replacePicker = rememberMediaPicker { uri ->
+        if (uri == null) {
+            replacing = false
+            onDismiss()
+            return@rememberMediaPicker
+        }
+        val targetId = state.selectedId
+        val group = state.groupPath
+        if (!state.settings.keepMediaCopies) runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        scope.launch {
+            val picked = mediaDeclaration(context, uri)?.takeIf { !it.type.startsWith("video/") || it.duration > 0 }
+            if (picked == null) unsupportedPick(context, uri)
+            else if (targetId != null) {
+                val kept = state.keepCopy(context, picked)
+                if (state.groupPath == group) state.replaceLayerMedia(targetId, kept)
+            }
+            replacing = false
+            onDismiss()
+        }
+    }
+    if (replacing) return
     if (mediaInfo && mediaRecord != null) {
         MediaInfoDialog(mediaRecord, video != null, onReplace = { picked -> val kept = state.keepCopy(context, picked); if (!app.absentmotion.editor.inCache(context, kept.uri)) state.edit { s -> s.replaceMedia(mediaRecord.uri, kept, dropMarks = true) } }) { mediaInfo = false; onDismiss() }
         return
@@ -216,7 +243,41 @@ internal fun LayerMenu(state: EditorState, position: PopupPositionProvider = Rig
     val saveElement = rememberSaveToMyElements(state)
     MenuPopup(position, onDismiss) {
         if (state.selectedLayer?.link == null && !MultiSelect.active) MenuRow(stringResource(R.string.menu_save_to_my_assets)) { saveElement(onDismiss) }
+        if (!MultiSelect.active && state.selectedLayer != null) {
+            val canExtendEnd = state.scene.frameEnd(state.frame) > state.selectedLayer!!.endTime
+            MenuRow(stringResource(R.string.a11y_extend_end), enabled = canExtendEnd) {
+                state.moveClipEdges(end = true, extend = true)
+                onDismiss()
+            }
+        }
+        if (media != null && !MultiSelect.active) {
+            MenuRow(stringResource(R.string.menu_replace_media)) {
+                replacing = true
+                replacePicker.launch()
+            }
+        }
         if (state.selectedLayer?.kind != "audio") {
+            if (!MultiSelect.active && state.selectedLayer != null) {
+                if (state.selectedLayer?.kind !in setOf("camera", "light")) {
+                    MenuRow(stringResource(R.string.layer_tool_rig2d)) {
+                        state.playing = false
+                        state.rig2dOpen = true
+                        onDismiss()
+                    }
+                }
+                MenuRow(stringResource(R.string.layer_tool_expressions)) {
+                    state.playing = false
+                    state.expressionOpen = true
+                    onDismiss()
+                }
+                if (state.selectedLayer?.keyframedRefs()?.isNotEmpty() == true) {
+                    MenuRow(stringResource(R.string.graph_editor_title)) {
+                        state.playing = false
+                        state.graphEditorOpen = true
+                        onDismiss()
+                    }
+                }
+            }
             MenuRow(stringResource(R.string.menu_flip_horizontally)) {
                 state.flip(horizontal = true)
                 onDismiss()

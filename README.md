@@ -1,8 +1,28 @@
 <p align="center">
-  <img src="docs/logo.png" alt="AbsentMotion" width="128" height="128">
+  <img src="docs/logo.png" alt="Unbalanced Motion" width="128" height="128">
 </p>
 
-# AbsentMotion
+# Unbalanced Motion
+
+> Based on [AbsentMotion](https://github.com/Comett1225/AbsentMotion) by the AbsentMotion authors (Apache License 2.0). See [`NOTICE`](NOTICE).
+
+Unbalanced Motion is a desktop-focused fork of AbsentMotion (synced with upstream `v5.6.3` / 252 GPU effects) built for fast PC motion graphics, Keyflow-style 2D rigging & tweening, and AI-assisted motion generation via MCP:
+
+### Exclusive Unbalanced Motion Features
+- **GPU Preview & Fast Pre-Render Optimization (PC):** VRAM-aware preview texture cache for large high-res assets (e.g. 4K PNGs from iPad Alight Motion projects) with full original resolution preserved on export, plus raw-RAM desktop Pre-Render and Vulkan status readout.
+- **Interface Scale (100% – 150%):** Adjustable desktop UI scaling (`100%`, `110%`, `125%`, `135%`, `150%`) in *Settings → Editor*.
+- **Custom Discord Rich Presence:** Supports your own Discord Application ID and shows active project titles.
+- **Multi-Layer `.PSD` / `.PSB` Importer:** Preserves layers, nested groups, blend modes, opacity, clipping masks, hidden flags, and Unicode layer names (including drag-and-drop onto canvas/timeline).
+- **2D Rigging & 2D Secondary Physics:** 2-Bone Inverse Kinematics (IK) with animated Target Null & flip-bend, Look-At / Aim constraint, and Secondary Spring/Follow-Through Physics (*Soft Hair*, *Bouncy Ribbon*, *Heavy Cloth*, *Snappy*, plus *Squash & Stretch*).
+- **Expressions Engine & Live GPU Master Slider:** Procedural formulas (`wiggle()`, `loopOut()`, `inertia()`, `bounce()`, `sin()`, `slider(n)`, `layer("Name")`) plus a 4-channel `absent.slidercontrol` effect with real-time GPU `<valueLink>` control.
+- **Multi-Keyframe Value Graph & Speed Graph Editor:** Edit all keyframes across a layer timeline in both **Value Graph** (draggable keyframe dots + Bezier overshoot handles) and **Speed Graph** (velocity curve + interactive Out/In Speed-Influence handles).
+- **Custom Easing Preset Library:** 9 built-in pro tweening presets (*Snappy Out*, *Smooth Tween*, *Whip Snap*, *Expo Out*, *Heavy Ease In*, *Overshoot Pop*, *Anticipation*, *Elastic Snap*, *Bounce Out*), save/rename/delete custom curves, and JSON preset pack Export/Import.
+- **Built-in MCP Server + Live Editor Bridge (`--mcp`):** Standard JSON-RPC 2.0 Model Context Protocol server with 28 GPU-backed tools for AI agents (Antigravity, Claude Desktop, Cursor) to create motion graphics, visually inspect GPU-rendered frames & storyboards, sync edits live into the open editor (with Undo/Redo), and export MP4/MOV/WebM/GIF videos. See [`mcp-config.example.json`](mcp-config.example.json).
+- **PC Quality-of-Life:** One-click **Adjustment Layer** & **Shake Layer**, per-layer **Replace Media**, quick 1-click Copy/Paste Curve, **Select All Keyframes** with relative multi-keyframe copy/paste/delete, auto-focused Effect Browser search, smart **Extend/Trim End**, and standalone updater protection (never overwritten by upstream AbsentMotion releases).
+
+---
+
+## Upstream AbsentMotion Overview
 
 <p align="center">
   <a href="https://github.com/Comett1225/AbsentMotion/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/Comett1225/AbsentMotion?label=latest%20version&style=for-the-badge&color=f07850"></a>

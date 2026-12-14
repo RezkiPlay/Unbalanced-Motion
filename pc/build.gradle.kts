@@ -112,7 +112,7 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     systemProperty("am.native", file("build/$nativeDir/$nativeName").absolutePath)
     systemProperty("am.repo", file("..").absolutePath)
     systemProperty("skiko.data.path", file("build/skiko").absolutePath)
-    systemProperty("apple.awt.application.name", "AbsentMotion")
+    systemProperty("apple.awt.application.name", "Unbalanced Motion")
     jvmArgs(gcFlags)
     System.getenv("AM_DATA")?.let { systemProperty("am.data", it) }
     System.getenv("AM_LOG")?.let { systemProperty("am.log", it) }
@@ -123,9 +123,9 @@ compose.desktop {
         mainClass = "app.absentmotion.pc.MainKt"
         nativeDistributions {
             if (!isWindows) targetFormats(if (isMac) org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg else org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb)
-            packageName = "AbsentMotion"
+            packageName = "UnbalancedMotion"
             packageVersion = rootDir.resolve("../version.properties").readLines().first { it.startsWith("versionName=") }.substringAfter('=').trim()
-            jvmArgs += gcFlags + "-Dapple.awt.application.name=AbsentMotion"
+            jvmArgs += gcFlags + "-Dapple.awt.application.name=Unbalanced Motion"
             if (isMac && macArch == null) jvmArgs += "-XX:SharedArchiveFile=\$APPDIR/app.jsa"
             if (isWindows) jvmArgs += listOf("-XX:SharedArchiveFile=$appArchive", "-XX:+AutoCreateSharedArchive", "-XX:+VerifySharedSpaces", "-Dam.cdsArchive=$appArchive")
             modules("jdk.localedata", "jdk.management")
@@ -134,13 +134,13 @@ compose.desktop {
                 minimumSystemVersion = "11.0"
                 iconFile.set(file("../macos/AbsentMotion.icns"))
                 infoPlist {
-                    extraKeysRawXml = "<key>NSCameraUsageDescription</key><string>AbsentMotion uses the camera to take photos and record videos for your project.</string><key>NSMicrophoneUsageDescription</key><string>AbsentMotion uses the microphone to record sound with your videos.</string><key>NSLocalNetworkUsageDescription</key><string>AbsentMotion uses your Wi-Fi to send projects between your phone and this computer.</string>"
+                    extraKeysRawXml = "<key>NSCameraUsageDescription</key><string>Unbalanced Motion uses the camera to take photos and record videos for your project.</string><key>NSMicrophoneUsageDescription</key><string>Unbalanced Motion uses the microphone to record sound with your videos.</string><key>NSLocalNetworkUsageDescription</key><string>Unbalanced Motion uses your Wi-Fi to send projects between your phone and this computer.</string>"
                 }
-                fileAssociation("application/x-absentmotion-project", "absproj", "AbsentMotion project")
-                fileAssociation("application/x-absentmotion-project", "amproj", "AbsentMotion project")
-                fileAssociation("text/xml", "xml", "AbsentMotion scene")
+                fileAssociation("application/x-absentmotion-project", "absproj", "Unbalanced Motion project")
+                fileAssociation("application/x-absentmotion-project", "amproj", "Alight Motion project")
+                fileAssociation("text/xml", "xml", "Unbalanced Motion scene")
             }
-            if (!isMac) vendor = "AbsentMotion"
+            if (!isMac) vendor = "Unbalanced Motion"
             windows {
                 iconFile.set(file("../windows/AbsentMotion.ico"))
             }
@@ -179,17 +179,20 @@ val setupStub = tasks.register<Exec>("setupStub") {
     commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "../windows/setup/build.ps1", "-StubOnly", "-Version", appVersion, "-Out", setupDir.get().asFile.path)
 }
 if (isWindows) tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
-    dependsOn(setupStub)
-    if (targetFormat == org.jetbrains.compose.desktop.application.dsl.TargetFormat.AppImage) {
-        freeArgs.addAll("--app-content", setupDir.get().file("AbsentMotionSetup.exe").asFile.path)
-        doLast { setupDir.get().file("AbsentMotion.exe").asFile.copyTo(destinationDir.get().file("AbsentMotion/AbsentMotion.exe").asFile, overwrite = true) }
+    val useSetupStub = providers.gradleProperty("withSetupStub").map { it == "true" }.getOrElse(false)
+    if (useSetupStub) {
+        dependsOn(setupStub)
+        if (targetFormat == org.jetbrains.compose.desktop.application.dsl.TargetFormat.AppImage) {
+            freeArgs.addAll("--app-content", setupDir.get().file("AbsentMotionSetup.exe").asFile.path)
+            doLast { setupDir.get().file("AbsentMotion.exe").asFile.copyTo(destinationDir.get().file("UnbalancedMotion/UnbalancedMotion.exe").asFile, overwrite = true) }
+        }
     }
 }
 tasks.register<Exec>("packageAmpack") {
     onlyIf { isWindows }
     dependsOn("createDistributable")
     commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "../windows/setup/build.ps1", "-Version", appVersion,
-        "-App", layout.buildDirectory.dir("compose/binaries/main/app/AbsentMotion").get().asFile.path, "-Out", layout.buildDirectory.dir("compose/binaries/main/ampack").get().asFile.path)
+        "-App", layout.buildDirectory.dir("compose/binaries/main/app/UnbalancedMotion").get().asFile.path, "-Out", layout.buildDirectory.dir("compose/binaries/main/ampack").get().asFile.path)
 }
 tasks.matching { it.name == "createRuntimeImage" }.configureEach {
     inputs.property("javaHome", System.getProperty("java.home"))
@@ -282,7 +285,7 @@ tasks.test {
     systemProperty("am.shell", "off")
     systemProperty("am.data", layout.buildDirectory.dir("test-data").get().asFile.absolutePath)
     dependsOn(nativeBuild)
-    inputs.file(layout.buildDirectory.file("$nativeDir/$nativeName"))
+    inputs.files(layout.buildDirectory.file("$nativeDir/$nativeName"))
     inputs.dir("../shared/assets").withPropertyName("sharedAssets").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("../shared/res").withPropertyName("sharedRes").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("../testdata").withPropertyName("testData").withPathSensitivity(PathSensitivity.RELATIVE)

@@ -209,10 +209,28 @@ class AppSettings(private val context: Context) {
         set(value) { transitionInPreviewState = value; prefs.edit().putBoolean("transitionInPreview", value).apply() }
 
     private var discordStatusState by mutableStateOf(prefs.getBoolean("discordStatus", true))
+    private var discordAppIdState by mutableStateOf(prefs.getString("discordAppId", "").orEmpty().trim())
+    private var previewImageOptimizeState by mutableStateOf(prefs.getBoolean("previewImageOptimize", true).also { PreviewImageOptimization.enabled.value = it })
 
     var discordStatus: Boolean
         get() = discordStatusState
         set(value) { discordStatusState = value; prefs.edit().putBoolean("discordStatus", value).apply() }
+
+    var discordAppId: String
+        get() = discordAppIdState
+        set(value) {
+            val cleaned = value.trim()
+            discordAppIdState = cleaned
+            prefs.edit().putString("discordAppId", cleaned).apply()
+        }
+
+    var previewImageOptimize: Boolean
+        get() = previewImageOptimizeState
+        set(value) {
+            previewImageOptimizeState = value
+            PreviewImageOptimization.enabled.value = value
+            prefs.edit().putBoolean("previewImageOptimize", value).apply()
+        }
 
     private var dragPastEdgeState by mutableStateOf(prefs.getBoolean("dragPastEdge", false))
 
@@ -576,4 +594,8 @@ object SavedSizes {
             }.getOrNull()
         }
     }.getOrDefault(emptyList())
+}
+
+object PreviewImageOptimization {
+    val enabled = kotlinx.coroutines.flow.MutableStateFlow(true)
 }

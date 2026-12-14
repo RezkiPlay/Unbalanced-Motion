@@ -31,6 +31,7 @@ import app.absentmotion.model.Layer
 import app.absentmotion.model.addEffect
 import app.absentmotion.model.PropRef
 import app.absentmotion.model.mediaUris
+import app.absentmotion.model.replaceLayerMedia
 import app.absentmotion.model.withEffect
 import app.absentmotion.model.effectTargets
 import app.absentmotion.model.withEffectsPasted
@@ -102,6 +103,7 @@ fun EditorState.openTransformTab(tab: Int): Boolean {
 
 fun EditorState.deselectLayer() {
     endGesture()
+    KeyframeSelect.clear()
     selectedId = null
     panel = EditorPanel.Tools
     effectIndex = -1
@@ -123,6 +125,7 @@ private val SHARED_PANELS = setOf(EditorPanel.MoveTransform, EditorPanel.Blendin
 fun EditorState.switchLayer(id: Long) {
     val before = selectedId?.let { scene.layer(it)?.kind }
     if (selectedId == id) return
+    KeyframeSelect.clear()
     selectedId = id
     val now = scene.layer(id)?.kind
     val keep = now != null && panel != EditorPanel.Tools && panel != EditorPanel.EditText &&
@@ -326,6 +329,12 @@ fun EditorState.pasteCurveToAll() {
     editKeyValue { it.withEasingEverywhere(ref, curve) }
 }
 
+fun EditorState.setEasingEverywhere(easing: Easing) {
+    val ref = keyTarget?.ref ?: return
+    val curve = compatibleCurve(ref, easing) ?: return
+    editKeyValue { it.withEasingEverywhere(ref, curve) }
+}
+
 internal fun Scene.centred(layer: Layer, timeMs: Int): Layer {
     val local = withWorldLocation(layer, timeMs) { _, _ -> width / 2f to height / 2f }.location
     return layer.withTransform("location", local[0], local[1], if (layer.kind == "camera") -cameraZoom else 0f)
@@ -466,6 +475,10 @@ fun EditorState.addImage(media: MediaDeclaration) {
     selectedId = layer.id
     panel = EditorPanel.Tools
     addOpen = false
+}
+
+fun EditorState.replaceLayerMedia(id: Long, media: MediaDeclaration) {
+    edit { it.replaceLayerMedia(id, media) }
 }
 
 fun EditorState.addSvg(layer: Layer) {

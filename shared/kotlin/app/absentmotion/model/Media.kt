@@ -139,3 +139,21 @@ private fun XmlNode.withFillKind(uri: String, video: Boolean, endMs: Long?): Xml
     }
     return self.copy(children = self.children.map { it.withFillKind(uri, video, endMs) })
 }
+
+fun Layer.withReplacedMedia(media: MediaDeclaration): Layer {
+    val video = media.type.startsWith("video/")
+    val end = (media.duration / 1000).coerceIn(1, Int.MAX_VALUE.toLong())
+    val oldUri = mediaFill?.uri
+    val cleaned = if (oldUri != null) node.withoutMarksOf(oldUri) else node
+    val nextNode = cleaned
+        .with("fillType", "media")
+        .with("fillImage", media.uri.takeUnless { video })
+        .with("fillVideo", media.uri.takeIf { video })
+        .with("inTime", null)
+        .with("outTime", if (video) "$end" else null)
+        .let { n -> if (video) n else n.copy(children = n.children.filterNot { it.name == "speedMap" || it.name == "timeRemap" }).with("speed", null) }
+    return copy(node = nextNode)
+}
+
+fun Scene.replaceLayerMedia(id: Long, media: MediaDeclaration): Scene =
+    if (layer(id) == null) this else withMedia(media).update(id) { it.withReplacedMedia(media) }

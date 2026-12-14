@@ -14,6 +14,7 @@ import app.absentmotion.audio.soundUri
 import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
 import app.absentmotion.editor.EffectClipboard
+import app.absentmotion.editor.KeyframeSelect
 import app.absentmotion.editor.MultiSelect
 import app.absentmotion.editor.StyleAll
 import app.absentmotion.editor.addKeyframe
@@ -25,6 +26,7 @@ import app.absentmotion.editor.copyKeyframes
 import app.absentmotion.editor.copySelected
 import app.absentmotion.editor.deleteChosen
 import app.absentmotion.editor.deleteSelected
+import app.absentmotion.editor.deleteSelectedKeyframes
 import app.absentmotion.editor.selectAll
 import app.absentmotion.editor.duplicateChosen
 import app.absentmotion.editor.duplicateSelected
@@ -252,7 +254,7 @@ object DeskShortcuts {
             Shortcut.TimelineZoomOut -> DeskTimelineControls.zoom?.invoke(0.8f) ?: return false
             Shortcut.Undo -> if (state.canUndo) state.undo()
             Shortcut.Redo -> if (state.canRedo) state.redo()
-            Shortcut.Delete -> DeskDrop.removeHovered?.invoke() ?: if (picked) delete() else return false
+            Shortcut.Delete -> DeskDrop.removeHovered?.invoke() ?: if (KeyframeSelect.active && KeyframeSelect.layerId == state.selectedId) { state.deleteSelectedKeyframes() } else if (picked) delete() else return false
             Shortcut.Duplicate -> if (picked) { if (MultiSelect.active) state.duplicateChosen() else state.duplicateSelected() } else return false
             Shortcut.Copy -> if (state.chosenLayers.isNotEmpty()) state.copySelected() else return false
             Shortcut.Cut -> if (state.chosenLayers.isNotEmpty()) { state.copySelected(); delete() } else return false

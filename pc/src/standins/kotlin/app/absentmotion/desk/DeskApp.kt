@@ -87,6 +87,7 @@ import app.absentmotion.ui.editor.effects.AddedEffectImport
 import app.absentmotion.ui.editor.EditorScreen
 import app.absentmotion.ui.editor.LocalWide
 import app.absentmotion.ui.editor.MediaPicks
+import app.absentmotion.ui.editor.importPsdFile
 import app.absentmotion.ui.editor.DeskDrop as DropZone
 import androidx.compose.ui.geometry.Offset
 import app.absentmotion.platform.mediaInbox
@@ -651,7 +652,7 @@ private fun DeskContent(app: DeskAppState, scale: Float) {
             if (open != null) DeskTopBar(open, { scope.launch { app.closeEditor() } }, menu)
             else {
                 menu()
-                Text("AbsentMotion", Modifier.padding(start = 8.dp), color = if (barColor.luminance() > .5f) Am.Navy else Am.OnDark, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text("Unbalanced Motion", Modifier.padding(start = 8.dp), color = if (barColor.luminance() > .5f) Am.Navy else Am.OnDark, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -843,8 +844,13 @@ private class DeskDrop(private val app: DeskAppState, private val run: (suspend 
             if (app.editor == null) {
                 if (regular.all(DeskOpen::isProject)) app.importFiles(regular.map(Uri::fromFile)) else app.openFiles(regular)
             } else {
-                val (projects, media) = regular.partition(DeskOpen::isProject)
+                val (projects, nonProjects) = regular.partition(DeskOpen::isProject)
+                val (psds, media) = nonProjects.partition { it.extension.lowercase() in setOf("psd", "psb") }
                 if (projects.isNotEmpty()) app.importFiles(projects.map(Uri::fromFile))
+                if (psds.isNotEmpty()) {
+                    frame?.let { f -> app.editor?.frame = f }
+                    for (psd in psds) app.editor?.importPsdFile(app.context, Uri.fromFile(psd))
+                }
                 if (media.isNotEmpty() && !toLibrary) {
                     frame?.let { f -> app.editor?.frame = f }
                     app.queueMedia(media.map(Uri::fromFile))

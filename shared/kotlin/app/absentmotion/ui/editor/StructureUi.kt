@@ -70,6 +70,10 @@ import app.absentmotion.editor.PastedStyle
 import app.absentmotion.editor.copiedLayerForStyle
 import app.absentmotion.editor.pasteStyleOnChosen
 import app.absentmotion.editor.removeAudioOfChosen
+import app.absentmotion.editor.addAdjustmentLayer
+import app.absentmotion.editor.addShakeLayer
+import app.absentmotion.editor.addSliderControlLayer
+import app.absentmotion.editor.addPsd
 import app.absentmotion.editor.addCamera
 import app.absentmotion.editor.addLight
 import app.absentmotion.editor.addEmptyGroup
@@ -118,6 +122,7 @@ import app.absentmotion.media.triangles
 import app.absentmotion.media.modelFiles
 import app.absentmotion.media.modelFileName
 import app.absentmotion.media.parseModel
+import app.absentmotion.model.importPsdToScene
 import app.absentmotion.model.importSvg
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +147,7 @@ private fun ObjectTile(label: String, icon: ImageVector, modifier: Modifier, ena
     }
 }
 
-internal class ObjectImport(val reading: Boolean, val svg: () -> Unit, val model: () -> Unit)
+internal class ObjectImport(val reading: Boolean, val svg: () -> Unit, val psd: () -> Unit, val model: () -> Unit)
 
 @Composable
 internal fun rememberObjectImport(state: EditorState): ObjectImport {
@@ -180,7 +185,13 @@ internal fun rememberObjectImport(state: EditorState): ObjectImport {
             try { state.importSvgFile(context, uri) } finally { reading = false }
         }
     }
-    return ObjectImport(reading, { svg.launch(arrayOf("image/svg+xml")) }) { models.launch(arrayOf("*/*")) }
+    val psd = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            reading = true
+            try { state.importPsdFile(context, uri) } finally { reading = false }
+        }
+    }
+    return ObjectImport(reading, { svg.launch(arrayOf("image/svg+xml")) }, { psd.launch(arrayOf("*/*")) }) { models.launch(arrayOf("*/*")) }
 }
 
 @Composable
@@ -188,27 +199,81 @@ internal fun ObjectPage(state: EditorState, modifier: Modifier) {
     var picking by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
     val import = rememberObjectImport(state)
-    Swap(picking, modifier, rise = 0.dp) { if (picking) ElementPicker(state, Modifier.fillMaxSize()) else ObjectTiles(state, import.reading, { picking = true }, import.svg, import.model) { speaking = true } }
+    Swap(picking, modifier, rise = 0.dp) { if (picking) ElementPicker(state, Modifier.fillMaxSize()) else ObjectTiles(state, import.reading, { picking = true }, import.svg, import.psd, import.model) { speaking = true } }
     if (speaking) VoiceSheet(state) { speaking = false }
 }
 
 @Composable
-private fun ObjectTiles(state: EditorState, reading: Boolean, pick: () -> Unit, importSvg: () -> Unit, importModel: () -> Unit, speak: () -> Unit) = BoxWithConstraints {
+private fun ObjectTiles(state: EditorState, reading: Boolean, pick: () -> Unit, importSvg: () -> Unit, importPsd: () -> Unit, importModel: () -> Unit, speak: () -> Unit) = BoxWithConstraints {
     val tile = Modifier.size(minOf(70.dp, (maxWidth - 44.dp) / 4), 80.dp)
-    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ObjectTile(stringResource(R.string.camera), PanelIcons.Camera, tile, enabled = !state.inGroup) { state.addCamera() }
             ObjectTile(stringResource(R.string.light_layer), PanelIcons.Brightness, tile) { state.addLight() }
             ObjectTile(stringResource(R.string.structure_null), ChromeIcons.NullObject, tile) { state.addNull() }
-            ObjectTile(stringResource(R.string.structure_empty_group), SelectionIcons.Group, tile) { state.addEmptyGroup() }
+            ObjectTile(stringResource(R.string.structure_adjustment_layer), PanelIcons.Effects, tile) { state.addAdjustmentLayer() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ObjectTile(stringResource(R.string.structure_shake_layer), PanelIcons.Animate, tile) { state.addShakeLayer() }
+            ObjectTile(stringResource(R.string.structure_slider_control), PanelIcons.RgbSliders, tile) { state.addSliderControlLayer() }
+            ObjectTile(stringResource(R.string.structure_empty_group), SelectionIcons.Group, tile) { state.addEmptyGroup() }
             ObjectTile(stringResource(R.string.structure_asset_project), ChromeIcons.AssetProject, tile, onClick = pick)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ObjectTile(stringResource(R.string.structure_import_psd), PanelIcons.FillMedia, tile, enabled = !reading, onClick = importPsd)
             ObjectTile(stringResource(R.string.structure_import_svg), ChromeIcons.ImportSvg, tile, enabled = !reading, onClick = importSvg)
             ObjectTile(stringResource(R.string.structure_3d_model), ChromeIcons.Model3d, tile, enabled = !reading, onClick = importModel)
             ObjectTile(stringResource(R.string.text_to_speech), ChromeIcons.Captions, tile, onClick = speak)
         }
     }
+}
+
+private const val MaxPsdBytes = 256 shl 20
+
+internal suspend fun EditorState.importPsdFile(context: Context, uri: Uri) {
+    val host = scene
+    val start = host.frameStart(frame)
+    val end = if (host.totalTime > 0) host.totalTime else host.endTimeFor(frame, settings.defaultLayerDuration * 1000)
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val working = Toast.makeText(context, context.getString(R.string.structure_psd_importing), Toast.LENGTH_LONG).also { it.show() }
+    val outDir = File(ProjectStore(context).mediaDir(projectId), "psd-${System.currentTimeMillis()}")
+    val result = try {
+        withContext(Dispatchers.IO) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readAtMost(MaxPsdBytes + 1) } ?: throw java.io.IOException("unreadable")
+            if (bytes.size > MaxPsdBytes) return@withContext null
+            ensureActive()
+            importPsdToScene(bytes, outDir, host, start, end, preserveGroups = true)
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        outDir.deleteRecursively()
+        throw e
+    } catch (e: Exception) {
+        outDir.deleteRecursively()
+        Log.w("AMPsd", "cannot import $uri", e)
+        say(context.getString(R.string.structure_psd_unreadable, e.message.orEmpty()))
+        return
+    } catch (e: OutOfMemoryError) {
+        outDir.deleteRecursively()
+        Log.w("AMPsd", "too large to import $uri", e)
+        say(context.getString(R.string.crash_reason_memory))
+        return
+    } finally {
+        working.cancel()
+    }
+    if (result == null) {
+        outDir.deleteRecursively()
+        say(context.getString(R.string.structure_psd_too_large))
+        return
+    }
+    if (result.layers.isEmpty()) {
+        outDir.deleteRecursively()
+        say(context.getString(R.string.structure_psd_empty))
+        return
+    }
+    addPsd(result)
+    val msg = if (result.groupCount > 0) context.getString(R.string.structure_psd_imported_groups, result.layerCount, result.groupCount)
+    else context.getString(R.string.structure_psd_imported, result.layerCount)
+    say(msg)
 }
 
 private const val MaxSvgBytes = 16 shl 20

@@ -24,7 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -143,12 +145,23 @@ internal fun DeskSettings(settings: AppSettings, initial: SettingsPage, onClose:
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Am.HomePanel).padding(vertical = 6.dp)) {
                                 when (page) {
                                     SettingsPage.Editor -> {
+                                        UiScaleSettings()
+                                        Divider(10.dp)
                                         EditorSettings(settings)
+                                        if (settings.discordStatus) {
+                                            DiscordAppIdSettings(settings)
+                                        }
+                                        Divider(10.dp)
                                         var systemBar by remember { mutableStateOf(app.absentmotion.desk.DeskWindow.systemBarChosen) }
                                         SwitchRow(stringResource(R.string.desk_system_title_bar), systemBar, enabled = true) { systemBar = it; app.absentmotion.desk.DeskWindow.systemBarChosen = it }
                                         Text(stringResource(R.string.desk_system_title_bar_note), Modifier.padding(start = 15.dp, end = 15.dp, bottom = 8.dp), color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
                                     }
                                     SettingsPage.Playback -> {
+                                        GpuStatusRow()
+                                        Divider(10.dp)
+                                        SwitchRow(stringResource(R.string.settings_preview_image_opt), settings.previewImageOptimize, enabled = true) { settings.previewImageOptimize = it }
+                                        Text(stringResource(R.string.settings_preview_image_opt_note), Modifier.padding(start = 15.dp, end = 15.dp, bottom = 8.dp), color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
+                                        Divider(10.dp)
                                         PlaybackSettings(settings)
                                         if (app.absentmotion.engine.GpuGuard.software) {
                                             var gpu by remember { mutableStateOf(runCatching { java.io.File(android.content.Desk.dataDir, "gpu-software").readText().trim() != app.absentmotion.desk.DeskInfo.version }.getOrDefault(true)) }
@@ -333,5 +346,113 @@ private fun ShortcutRow(action: Shortcut, capturing: Boolean, changed: Boolean, 
             DeskButton(stringResource(R.string.cancel), onCancel)
             DeskButton(stringResource(R.string.template_replace), onReplace, primary = true)
         }
+    }
+}
+
+private val UiScalePresets = listOf(100, 110, 125, 135, 150)
+
+@Composable
+private fun UiScaleSettings() {
+    val current = app.absentmotion.desk.DeskScale.percent
+    Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.settings_ui_scale), color = Am.HomeInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("$current%", color = Am.Navy, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (pct in UiScalePresets) {
+                val chosen = current == pct
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    Modifier.weight(1f).height(34.dp).clip(shape)
+                        .background(if (chosen) Am.Navy else Am.Card)
+                        .border(1.dp, if (chosen) Am.Navy else Am.HomeLine, shape)
+                        .deskPress(8.dp)
+                        .selectable(chosen, role = Role.RadioButton) { app.absentmotion.desk.DeskScale.set(pct) },
+                    Alignment.Center,
+                ) {
+                    Text("$pct%", color = if (chosen) Am.OnNavy else Am.HomeInk, fontSize = 13.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.settings_ui_scale_note), color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
+@Composable
+private fun DiscordAppIdSettings(settings: AppSettings) {
+    val links = LocalUriHandler.current
+    val current = settings.discordAppId
+    val valid = current.length in 17..20 && current.all { it.isDigit() }
+    val statusText = when {
+        current.isEmpty() -> stringResource(R.string.settings_discord_status_unset)
+        valid -> stringResource(R.string.settings_discord_status_active)
+        else -> stringResource(R.string.settings_discord_status_invalid)
+    }
+    val statusColor = when {
+        valid -> Am.Navy
+        current.isEmpty() -> Am.HomeMid
+        else -> Am.HomeAccent
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, top = 4.dp, bottom = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.settings_discord_app_id), color = Am.HomeInk, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(statusText, color = statusColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shape = RoundedCornerShape(8.dp)
+            Box(
+                Modifier.weight(1f).height(36.dp).clip(shape).background(Am.Card).border(1.dp, Am.HomeLine, shape).padding(horizontal = 10.dp),
+                Alignment.CenterStart,
+            ) {
+                if (current.isEmpty()) {
+                    Text(stringResource(R.string.settings_discord_app_id_hint), color = Am.HomeDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                BasicTextField(
+                    value = current,
+                    onValueChange = { input -> settings.discordAppId = input.filter { it.isDigit() }.take(20) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Am.HomeInk, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Am.Navy),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (current.isNotEmpty()) {
+                DeskIconButton(ChromeIcons.Close, stringResource(R.string.desk_shortcut_remove), { settings.discordAppId = "" }, size = 34.dp, tint = Am.HomeMid)
+            }
+            DeskButton(stringResource(R.string.settings_discord_portal), { runCatching { links.openUri("https://discord.com/developers/applications") } })
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.settings_discord_app_id_note), color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
+@Composable
+private fun GpuStatusRow() {
+    val gpuInfo = remember {
+        val state = runCatching { app.absentmotion.pc.engine.DesktopNative.gpuState() }.getOrDefault(-1)
+        val rawName = runCatching { app.absentmotion.pc.engine.DesktopNative.gpuName() }.getOrDefault("").ifBlank {
+            app.absentmotion.library.CrashLogs.gpu.takeIf { it.isNotBlank() && !it.startsWith("none") }.orEmpty()
+        }
+        val active = !app.absentmotion.engine.GpuGuard.noGpu && (state == 1 || rawName.isNotEmpty())
+        active to rawName
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(stringResource(R.string.settings_gpu_status), color = Am.HomeInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        val label = if (gpuInfo.first && gpuInfo.second.isNotEmpty()) {
+            stringResource(R.string.settings_gpu_active, gpuInfo.second)
+        } else if (gpuInfo.first) {
+            stringResource(R.string.settings_gpu_active, "GPU")
+        } else {
+            stringResource(R.string.settings_gpu_software)
+        }
+        Text(label, Modifier.padding(start = 12.dp), color = if (gpuInfo.first) Am.Navy else Am.HomeMid, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

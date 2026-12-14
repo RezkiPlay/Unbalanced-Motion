@@ -102,6 +102,164 @@ fun EditorState.addNull() = addAndSelect(
     ),
 )
 
+fun EditorState.addAdjustmentLayer() {
+    val attrs = newLayerAttrs(numbered(AppText.get(R.string.model_layer_adjustment)))
+    attrs["fillType"] = "color"
+    attrs["mediaFillMode"] = "fill"
+    attrs["s"] = ".rect"
+    val backdrop = engine.effects.value.find("absent.backdrop")?.instance() ?: XmlNode(
+        "effect",
+        mapOf("id" to "absent.backdrop", "hidden" to "false"),
+        listOf(
+            XmlNode("property", mapOf("name" to "mix", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "mask", "type" to "bool", "value" to "true")),
+            XmlNode("property", mapOf("name" to "spill", "type" to "bool", "value" to "false")),
+        ),
+    )
+    addAndSelect(
+        XmlNode(
+            "shape",
+            attrs,
+            listOf(
+                XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)))))),
+                XmlNode("property", mapOf("name" to "size", "type" to "vec2", "value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f)))),
+                XmlNode("fillColor", mapOf("value" to "#ffffffff")),
+                backdrop,
+            ),
+        ),
+    )
+    effectIndex = -1
+    panel = EditorPanel.Effects
+}
+
+fun EditorState.addShakeLayer() {
+    val attrs = newLayerAttrs(numbered(AppText.get(R.string.model_layer_shake)))
+    attrs["fillType"] = "color"
+    attrs["mediaFillMode"] = "fill"
+    attrs["s"] = ".rect"
+    fun withProp(effect: XmlNode, name: String, value: String): XmlNode {
+        var found = false
+        val updated = effect.children.map { c ->
+            if (c.name == "property" && c["name"] == name) { found = true; c.with("value", value) } else c
+        }
+        return if (found) effect.copy(children = updated) else effect
+    }
+    val backdrop = engine.effects.value.find("absent.backdrop")?.instance() ?: XmlNode(
+        "effect",
+        mapOf("id" to "absent.backdrop", "hidden" to "false"),
+        listOf(
+            XmlNode("property", mapOf("name" to "mix", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "mask", "type" to "bool", "value" to "true")),
+            XmlNode("property", mapOf("name" to "spill", "type" to "bool", "value" to "false")),
+        ),
+    )
+    val tilesBase = engine.effects.value.find("absent.tiles")?.instance() ?: XmlNode(
+        "effect",
+        mapOf("id" to "absent.tiles", "hidden" to "false"),
+        listOf(
+            XmlNode("property", mapOf("name" to "zoom", "type" to "float", "value" to "1.000000")),
+            XmlNode("property", mapOf("name" to "offset", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "mirror", "type" to "bool", "value" to "true")),
+            XmlNode("property", mapOf("name" to "vertical", "type" to "bool", "value" to "false")),
+            XmlNode("property", mapOf("name" to "angle", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "sizing", "type" to "int", "value" to "0")),
+        ),
+    )
+    val tiles = withProp(tilesBase, "mirror", "true")
+    val oscillate = engine.effects.value.find("absent.oscillate")?.instance() ?: XmlNode(
+        "effect",
+        mapOf("id" to "absent.oscillate", "hidden" to "false"),
+        listOf(
+            XmlNode("property", mapOf("name" to "direction", "type" to "int", "value" to "0")),
+            XmlNode("property", mapOf("name" to "angle", "type" to "float", "value" to "45.000000")),
+            XmlNode("property", mapOf("name" to "frequency", "type" to "float", "value" to "2.000000")),
+            XmlNode("property", mapOf("name" to "magnitude", "type" to "float", "value" to "25.000000")),
+            XmlNode("property", mapOf("name" to "wave", "type" to "int", "value" to "0")),
+            XmlNode("property", mapOf("name" to "phase", "type" to "float", "value" to "0.000000")),
+        ),
+    )
+    val swingBase = engine.effects.value.find("absent.swing")?.instance() ?: XmlNode(
+        "effect",
+        mapOf("id" to "absent.swing", "hidden" to "false"),
+        listOf(
+            XmlNode("property", mapOf("name" to "freq", "type" to "float", "value" to "1.200000")),
+            XmlNode("property", mapOf("name" to "angle1", "type" to "float", "value" to "-3.000000")),
+            XmlNode("property", mapOf("name" to "angle2", "type" to "float", "value" to "3.000000")),
+            XmlNode("property", mapOf("name" to "phase", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "wave", "type" to "int", "value" to "0")),
+            XmlNode("property", mapOf("name" to "style", "type" to "int", "value" to "0")),
+        ),
+    )
+    val swing = withProp(withProp(withProp(swingBase, "freq", "1.200000"), "angle1", "-3.000000"), "angle2", "3.000000")
+    addAndSelect(
+        XmlNode(
+            "shape",
+            attrs,
+            listOf(
+                XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)))))),
+                XmlNode("property", mapOf("name" to "size", "type" to "vec2", "value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f)))),
+                XmlNode("fillColor", mapOf("value" to "#ffffffff")),
+                backdrop,
+                tiles,
+                oscillate,
+                swing,
+            ),
+        ),
+    )
+    effectIndex = -1
+    panel = EditorPanel.Effects
+}
+
+fun EditorState.addSliderControlLayer(): Long {
+    val id = scene.freeLayerId()
+    val attrs = linkedMapOf(
+        "id" to "$id",
+        "label" to numbered(AppText.get(R.string.model_layer_slider_control)),
+        "startTime" to "${scene.frameStart(frame)}",
+        "endTime" to "${if (scene.totalTime > 0) scene.totalTime else scene.endTimeFor(frame, settings.defaultLayerDuration * 1000)}",
+    )
+    val sliderFx = engine.effects.value.find(ExpressionEngine.SLIDER_EFFECT_ID)?.instance() ?: XmlNode(
+        "effect",
+        mapOf("id" to ExpressionEngine.SLIDER_EFFECT_ID, "hidden" to "false"),
+        listOf(
+            XmlNode("property", mapOf("name" to "slider1", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "slider2", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "slider3", "type" to "float", "value" to "0.000000")),
+            XmlNode("property", mapOf("name" to "slider4", "type" to "float", "value" to "0.000000")),
+        ),
+    )
+    addAndSelect(
+        XmlNode(
+            "nullobj",
+            attrs,
+            listOf(
+                XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)))))),
+                sliderFx,
+            ),
+        ),
+    )
+    effectIndex = 0
+    panel = EditorPanel.Effects
+    return id
+}
+
+fun EditorState.addPsd(result: app.absentmotion.model.PsdImportResult) {
+    if (result.layers.isEmpty()) return
+    var lastAddedId: Long? = null
+    edit { current ->
+        var next = result.media.fold(current) { acc, m -> acc.withMedia(m) }
+        for (node in result.layers) {
+            val layer = Layer(node)
+            next = next.add(layer)
+            lastAddedId = next.layers.lastOrNull()?.id
+        }
+        next
+    }
+    selectedId = lastAddedId
+    panel = EditorPanel.Tools
+    addOpen = false
+}
+
 fun EditorState.addModel(uri: String, name: String) {
     fun value(name: String, v: Float) = XmlNode("property", mapOf("name" to name, "type" to "float", "value" to formatFloats(floatArrayOf(v))))
     addAndSelect(

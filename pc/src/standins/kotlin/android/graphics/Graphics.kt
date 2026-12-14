@@ -39,10 +39,14 @@ class Bitmap(val image: BufferedImage) {
         if (format == CompressFormat.PNG) return ImageIO.write(image, "png", out)
         val jpeg = format == CompressFormat.JPEG
         val q = quality.coerceIn(0, 100)
-        val source = if (jpeg) BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).also { it.graphics.drawImage(image, 0, 0, null) } else image
-        val px = source.getRGB(0, 0, width, height, null, 0, width)
+        val px = image.getRGB(0, 0, width, height, null, 0, width)
         val rgba = ByteArray(px.size * 4)
-        for ((i, c) in px.withIndex()) { rgba[4 * i] = (c shr 16).toByte(); rgba[4 * i + 1] = (c shr 8).toByte(); rgba[4 * i + 2] = c.toByte(); rgba[4 * i + 3] = (c ushr 24).toByte() }
+        for ((i, c) in px.withIndex()) {
+            rgba[4 * i] = (c shr 16).toByte()
+            rgba[4 * i + 1] = (c shr 8).toByte()
+            rgba[4 * i + 2] = c.toByte()
+            rgba[4 * i + 3] = if (jpeg) -1 else (c ushr 24).toByte()
+        }
         val data = if (jpeg) {
             val info = org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.RGBA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL)
             org.jetbrains.skia.Image.makeRaster(info, rgba, width * 4).use { it.encodeToData(org.jetbrains.skia.EncodedImageFormat.JPEG, q)?.use { d -> d.bytes } }

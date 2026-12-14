@@ -475,6 +475,55 @@ private fun XmlNode.allKeysMoved(to: Float, moving: (Float) -> Boolean, collidin
     else -> copy(children = children.map { it.allKeysMoved(to, moving, colliding) }).keysMoved(to, moving, colliding)
 }
 
+fun Layer.withKeyframesShifted(frames: Set<Int>, deltaFrames: Int, scene: Scene, scope: KeyScope? = null): Layer {
+    val length = endTime - startTime
+    if (length <= 0 || frames.isEmpty() || deltaFrames == 0 || scope?.ref == SpeedRef) return this
+    val minFrame = scene.frameAt(startTime)
+    val maxFrame = scene.frameAt(endTime)
+    val clamped = deltaFrames.coerceIn(minFrame - frames.min(), maxFrame - frames.max())
+    if (clamped == 0) return this
+    val landed = frames.mapTo(HashSet()) { it + clamped }
+    fun mapNode(n: XmlNode): XmlNode {
+        if (n.name == "speedMap" || n.name == "scene" || n.children.isEmpty()) return n
+        val kids = n.children.map(::mapNode)
+        val keys = kids.filter { it.name == "kf" }
+        if (keys.isEmpty()) return n.copy(children = kids)
+        val moving = keys.filter { scene.frameAt(timeOf(it.time)) in frames }
+        if (moving.isEmpty()) return n.copy(children = kids)
+        val shifted = moving.map { kf ->
+            val oldFrame = scene.frameAt(timeOf(kf.time))
+            val targetMs = scene.frameTime(oldFrame + clamped).coerceIn(startTime, endTime)
+            val newT = (targetMs - startTime).toFloat() / length
+            kf.with("t", String.format(java.util.Locale.US, "%.6f", newT))
+        }
+        val kept = keys.filter { kf ->
+            val f = scene.frameAt(timeOf(kf.time))
+            f !in frames && f !in landed
+        } + shifted
+        return n.copy(children = kids.filterNot { it.name == "kf" } + kept.sortedBy { it.time })
+    }
+    return withScopedKeys(scope, ::mapNode)
+}
+
+fun Layer.withKeyframesRemoved(frames: Set<Int>, scene: Scene, scope: KeyScope? = null): Layer {
+    if (frames.isEmpty() || scope?.ref == SpeedRef) return this
+    fun mapNode(n: XmlNode): XmlNode {
+        if (n.name == "speedMap" || n.name == "scene" || n.children.isEmpty()) return n
+        val kids = n.children.map(::mapNode)
+        val keys = kids.filter { it.name == "kf" }
+        if (keys.isEmpty()) return n.copy(children = kids)
+        val remaining = keys.filter { scene.frameAt(timeOf(it.time)) !in frames }
+        if (remaining.size == keys.size) return n.copy(children = kids)
+        if (remaining.isEmpty()) {
+            val fallback = n.valueAt(t) ?: keys.firstOrNull()?.get("v")
+            val base = n.copy(children = kids.filterNot { it.name == "kf" })
+            return if (fallback != null) base.with("value", fallback) else base
+        }
+        return n.copy(children = kids.filterNot { it.name == "kf" } + remaining.sortedBy { it.time })
+    }
+    return withScopedKeys(scope, ::mapNode)
+}
+
 private fun splitSpeedBezier(curve: Easing, x: Float): Pair<Easing, Easing> {
     if (curve.type != "cubicBezier" || curve.p.size < 4) return Easing.Linear to Easing.Linear
     data class P(val x: Float, val y: Float)

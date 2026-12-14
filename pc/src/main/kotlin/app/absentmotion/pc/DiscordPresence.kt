@@ -25,6 +25,7 @@ class DiscordClient(
     private val retryMillis: Long = 30_000,
     private val pid: Long = ProcessHandle.current().pid(),
     private val startedAt: Long = System.currentTimeMillis() / 1000,
+    private val state: String? = null,
 ) {
     @Volatile private var running = false
     @Volatile private var link: DiscordLink? = null
@@ -83,7 +84,8 @@ class DiscordClient(
     }
 
     private fun activity(show: Boolean?): String {
-        val body = if (show == true) "{\"type\":0,\"details\":${org.json.JSONObject.quote(details)},\"timestamps\":{\"start\":$startedAt},\"assets\":{\"large_image\":\"logo\",\"large_text\":\"AbsentMotion\"}}" else "null"
+        val stateJson = state?.takeIf { it.isNotBlank() }?.let { ",\"state\":${org.json.JSONObject.quote(it)}" }.orEmpty()
+        val body = if (show == true) "{\"type\":0,\"details\":${org.json.JSONObject.quote(details)}$stateJson,\"timestamps\":{\"start\":$startedAt},\"assets\":{\"large_image\":\"logo\",\"large_text\":\"Unbalanced Motion\"}}" else "null"
         return "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":$pid,\"activity\":$body},\"nonce\":\"${UUID.randomUUID()}\"}"
     }
 
@@ -154,14 +156,20 @@ class DiscordClient(
 }
 
 object DiscordPresence {
-    const val APP_ID = "1577617448906133574"
+    const val APP_ID = ""
 
     private var client: DiscordClient? = null
 
     @Synchronized
-    fun enable(on: Boolean) {
+    fun enable(on: Boolean, appId: String = APP_ID, projectName: String? = null) {
         client?.stop()
         client = null
-        if (on) client = DiscordClient(APP_ID, Strings.get(R.string.discord_editing_video), DiscordClient::systemLink).also { it.start() }
+        val id = appId.trim()
+        if (on && DiscordClient.validId(id)) {
+            val details = projectName?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { Strings.get(R.string.discord_editing_project, it) }
+                ?: Strings.get(R.string.discord_editing_video)
+            client = DiscordClient(id, details, DiscordClient::systemLink, state = "Unbalanced Motion").also { it.start() }
+        }
     }
 }

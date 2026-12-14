@@ -916,11 +916,11 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         return if (videos != null) videos.withExact(document, timeMs, smoothing, fps) { run() } else run()
     }
 
-    suspend fun <T> exportSession(xml: String, smoothing: Smoothing = Smoothing(), fps: Int = 0,
+    suspend fun <T> exportSession(xml: String, smoothing: Smoothing = Smoothing(), fps: Int = 0, preview: Boolean = false,
                                   block: suspend ExportSession.() -> T): T =
-        exportSession(withContext(Dispatchers.Default) { Scene.parse(xml) }, smoothing, fps, block)
+        exportSession(withContext(Dispatchers.Default) { Scene.parse(xml) }, smoothing, fps, preview, block)
 
-    suspend fun <T> exportSession(document: Scene, smoothing: Smoothing = Smoothing(), fps: Int = 0,
+    suspend fun <T> exportSession(document: Scene, smoothing: Smoothing = Smoothing(), fps: Int = 0, preview: Boolean = false,
                                   block: suspend ExportSession.() -> T): T = captureLock.withLock {
         if (app.absentmotion.editor.PreviewCache.phase != app.absentmotion.editor.PreviewCache.Phase.Rendering) app.absentmotion.editor.PreviewCache.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
         withContext(dispatcher) { if (!closed) runCatching { engine?.trim() } }

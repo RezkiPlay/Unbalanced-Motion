@@ -84,7 +84,7 @@ private fun AboutBody(onLicences: () -> Unit, onWhatsNew: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("AbsentMotion", color = Am.Navy, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Unbalanced Motion", color = Am.Navy, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 if (version.isNotEmpty()) Text(stringResource(if (Tier.compatible) R.string.about_version_compatible else R.string.about_version, version), color = Am.HomeMid, fontSize = 14.sp)
                 if (notes != null) DeskButton(stringResource(R.string.whats_new_see, WhatsNewNotes.key(version) ?: notes), onWhatsNew, icon = HomeIcons.Notes)
             }
@@ -93,6 +93,7 @@ private fun AboutBody(onLicences: () -> Unit, onWhatsNew: () -> Unit) {
             }
         }
         Spacer(Modifier.height(4.dp))
+        AboutText("Based on AbsentMotion by the AbsentMotion authors, https://github.com/Comett1225/AbsentMotion")
         AboutText(stringResource(R.string.about_licence_line))
         AboutText(stringResource(R.string.about_independent_note))
         AboutText(stringResource(R.string.about_compatibility_note))

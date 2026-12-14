@@ -331,8 +331,12 @@ internal fun DeskObjects(state: EditorState) {
         item { DeskIconTile(state, stringResource(R.string.camera), PanelIcons.Camera, enabled = !state.inGroup) { state.addCamera() } }
         item { DeskIconTile(state, stringResource(R.string.light_layer), PanelIcons.Brightness) { state.addLight() } }
         item { DeskIconTile(state, stringResource(R.string.structure_null), ChromeIcons.NullObject) { state.addNull() } }
+        item { DeskIconTile(state, stringResource(R.string.structure_adjustment_layer), PanelIcons.Effects) { state.addAdjustmentLayer() } }
+        item { DeskIconTile(state, stringResource(R.string.structure_shake_layer), PanelIcons.Animate) { state.addShakeLayer() } }
+        item { DeskIconTile(state, stringResource(R.string.structure_slider_control), PanelIcons.RgbSliders) { state.addSliderControlLayer() } }
         item { DeskIconTile(state, stringResource(R.string.structure_empty_group), SelectionIcons.Group) { state.addEmptyGroup() } }
         item { DeskIconTile(state, stringResource(R.string.structure_asset_project), ChromeIcons.AssetProject, direct = false) { picking = true } }
+        item { DeskIconTile(state, stringResource(R.string.structure_import_psd), PanelIcons.FillMedia, direct = false) { if (!import.reading) import.psd() } }
         item { DeskIconTile(state, stringResource(R.string.structure_import_svg), ChromeIcons.ImportSvg, direct = false) { if (!import.reading) import.svg() } }
         item { DeskIconTile(state, stringResource(R.string.structure_3d_model), ChromeIcons.Model3d, direct = false) { if (!import.reading) import.model() } }
         item { DeskIconTile(state, stringResource(R.string.text_to_speech), ChromeIcons.Captions, direct = false) { speaking = true } }

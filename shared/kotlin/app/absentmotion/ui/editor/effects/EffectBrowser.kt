@@ -417,7 +417,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
         sliding[0] = scope.launch { animate(-way * EffectSwipe.SLIDE_DP * density.density, 0f, animationSpec = Motion.enter()) { v, _ -> shift = v } }
     }
     val rootFocus = remember { FocusRequester() }
-    if (deskLayout) LaunchedEffect(Unit) { rootFocus.requestFocus() }
+    if (deskLayout && audio) LaunchedEffect(Unit) { rootFocus.requestFocus() }
     fun keyPage(pull: Float, rtl: Boolean): Boolean {
         val to = EffectSwipe.page(pageAt(), pages(), pull, rtl) ?: return false
         showPage(to)
@@ -471,7 +471,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
             if (!audio) SearchField(query, {
                 query = it
                 if (it.isNotEmpty() && !searching) { state.effectDetail = null; detail = null; searching = true } else if (it.isEmpty() && searching) searching = false
-            }, Modifier.width(260.dp).height(36.dp).tutorialTarget("effect_search").tutorialGuard(), hint = stringResource(R.string.home_search), background = Am.Panel)
+            }, Modifier.width(260.dp).height(36.dp).tutorialTarget("effect_search").tutorialGuard(), hint = stringResource(R.string.home_search), background = Am.Panel, autoFocus = true)
             Box(Modifier.tutorialTarget("effect_browser_close")) {
                 DeskIcon(ChromeIcons.Close, deskShortcut(R.string.action_close, "Esc")) { close() }
             }

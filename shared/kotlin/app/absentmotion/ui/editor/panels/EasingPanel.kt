@@ -81,6 +81,7 @@ import app.absentmotion.model.EasingCatalog
 import app.absentmotion.model.EasingHandle
 import app.absentmotion.model.handles
 import app.absentmotion.model.reversed
+import app.absentmotion.ui.editor.ChromeIcons
 import app.absentmotion.ui.editor.PanelIcons
 import app.absentmotion.ui.theme.Am
 import app.absentmotion.ui.theme.Presence
@@ -150,7 +151,19 @@ private fun LeftColumn(state: EditorState, easing: Easing, basic: Boolean, overs
                 HoldName(label)
             }
         } else {
-            Cell(enabled = false) {}
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                val copyLabel = stringResource(R.string.easing_copy_curve)
+                Box(Modifier.weight(1f).fillMaxWidth().clickable { state.copyCurve() }, Alignment.Center) {
+                    PanelIcon(ChromeIcons.Copy, Am.OnDark, size = 20.dp, description = copyLabel)
+                    HoldName(copyLabel)
+                }
+                val pasteLabel = stringResource(R.string.easing_paste_curve)
+                val canPaste = state.canPasteCurve
+                Box(Modifier.weight(1f).fillMaxWidth().then(if (canPaste) Modifier.clickable { state.pasteCurve() } else Modifier), Alignment.Center) {
+                    PanelIcon(ChromeIcons.Paste, Am.OnDark, size = 20.dp, description = pasteLabel, modifier = if (canPaste) Modifier else Modifier.dimmed())
+                    HoldName(pasteLabel)
+                }
+            }
         }
         val reversed = easing.reversed()
         Cell(enabled = reversed != null, onClick = { reversed?.let { state.setEasing(it) } }) {
@@ -261,6 +274,16 @@ private fun Graph(state: EditorState, easing: Easing, overshoot: Boolean, loopCo
                 }
                 StretchButton(state, 1)
             }
+            Row(
+                Modifier.align(Alignment.TopStart).padding(6.dp).height(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (state.panel != EditorPanel.Speed) {
+                    CyclicModeChip(stringResource(R.string.graph_open_short), false, Modifier.fillMaxHeight()) { state.playing = false; state.graphEditorOpen = true }
+                }
+                CyclicModeChip(stringResource(R.string.curve_library_short), false, Modifier.fillMaxHeight()) { state.playing = false; state.curveLibraryOpen = true }
+            }
         }
         if (easing.type == "cyclic") {
             if (loopControls) CyclicBar(state, easing) else CyclicRow(easing, openLoopControls)
@@ -339,7 +362,7 @@ private fun CyclicRow(easing: Easing, onOpen: () -> Unit) {
 @Composable
 private fun CyclicModeChip(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.clip(RoundedCornerShape(4.dp)).background(if (active) Am.Accent else Am.Button).clickable(onClick = onClick).padding(horizontal = 4.dp),
+        modifier.clip(RoundedCornerShape(4.dp)).background(if (active) Am.Accent else Am.Button.copy(alpha = 0.85f)).clickable(onClick = onClick).padding(horizontal = 6.dp),
         Alignment.Center,
     ) {
         Text(label, color = if (active) Am.OnAccent else Am.OnDark, fontSize = 10.sp, maxLines = 1, softWrap = false)
@@ -481,6 +504,10 @@ private fun OverflowMenu(state: EditorState, bezier: Boolean, overshoot: Boolean
                 MenuRow(stringResource(R.string.easing_copy_curve), true, false) { state.copyCurve(); onDismiss() }
                 MenuRow(stringResource(R.string.easing_paste_curve), state.canPasteCurve, true) { state.pasteCurve(); onDismiss() }
                 MenuRow(stringResource(R.string.easing_apply_to_all), state.canPasteCurve, true) { state.pasteCurveToAll(); onDismiss() }
+                if (state.panel != EditorPanel.Speed) {
+                    MenuRow(stringResource(R.string.graph_editor_title), true, true) { state.playing = false; state.graphEditorOpen = true; onDismiss() }
+                }
+                MenuRow(stringResource(R.string.curve_library_title), true, true) { state.playing = false; state.curveLibraryOpen = true; onDismiss() }
                 if (bezier && state.panel != EditorPanel.Speed) MenuRow(stringResource(if (overshoot) R.string.easing_disable_overshoot else R.string.easing_enable_overshoot), true, true) {
                     toggleOvershoot()
                     onDismiss()

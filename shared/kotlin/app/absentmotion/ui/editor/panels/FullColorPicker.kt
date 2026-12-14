@@ -194,7 +194,7 @@ internal fun FullColorPicker(settings: app.absentmotion.library.AppSettings, req
             }            }
             if (wide) Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), content = wheel)
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                Column(Modifier.weight(1f).fillMaxHeight().deskVerticalScroll(), verticalArrangement = Arrangement.Center) {
                     sliders()
                     palette()
                 }

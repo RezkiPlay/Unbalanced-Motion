@@ -50,6 +50,7 @@ fun main(args: Array<String>) {
     app.absentmotion.ui.home.localFeed()?.let { app.absentmotion.ui.home.Updates.source = it }
     app.absentmotion.ui.home.localCommunity()?.let { app.absentmotion.library.CommunityFeed.source = it }
     when (args.firstOrNull()) {
+        "--mcp" -> { app.absentmotion.pc.mcp.McpStdioServer.runStdio(); return }
         "--warmup" -> { warmup(); return }
         "--scene-check" -> { sceneCheck(); return }
         "--render-check" -> { renderCheck(); return }
@@ -88,8 +89,15 @@ fun main(args: Array<String>) {
         )
         val desk = remember { DeskAppState() }
         val scope = rememberCoroutineScope()
+        DisposableEffect(desk) {
+            val bridge = runCatching { app.absentmotion.pc.mcp.LiveBridge.Server(desk, DesktopPlatform.dataDir) }.getOrNull()
+            onDispose { runCatching { bridge?.close() } }
+        }
         remember { desk.quitNow = { app.absentmotion.ui.home.UpdateInstall.rearm(); exitApplication() } }
-        LaunchedEffect(desk.settings.discordStatus) { DiscordPresence.enable(desk.settings.discordStatus) }
+        val discordProject = desk.editor?.project?.title?.takeIf { it.isNotBlank() }
+        LaunchedEffect(desk.settings.discordStatus, desk.settings.discordAppId, discordProject) {
+            DiscordPresence.enable(desk.settings.discordStatus, desk.settings.discordAppId, discordProject)
+        }
         LaunchedEffect(desk.settings.dragPastEdge) { app.absentmotion.desk.DeskWrap.edges.on = desk.settings.dragPastEdge && app.absentmotion.platform.PlatformFeatures.dragPastEdge }
         LaunchedEffect(DeskOpen.raised.intValue) { if (DeskOpen.raised.intValue > 0) desk.hidden = false }
         DisposableEffect(Unit) {
@@ -104,11 +112,11 @@ fun main(args: Array<String>) {
             onDispose { runCatching { platform?.setQuitHandler(null) }; runCatching { events?.removeAppEventListener(reopen) } }
         }
         LaunchedEffect(DeskExports.running, (DeskExports.fraction * 100).toInt()) { DeskTaskbar.progress(if (DeskExports.running) (DeskExports.fraction * 100).toInt() else null) }
-        if (desk.hidden) Window(onCloseRequest = desk::requestQuit, title = "AbsentMotion", state = rememberWindowState(position = WindowPosition(Alignment.Center), width = 460.dp, height = 220.dp), resizable = false) {
+        if (desk.hidden) Window(onCloseRequest = desk::requestQuit, title = "Unbalanced Motion", state = rememberWindowState(position = WindowPosition(Alignment.Center), width = 460.dp, height = 220.dp), resizable = false) {
             remember(window) { DeskWindow.secondary(window) }
             DeskExportMini(desk)
         }
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides app.absentmotion.pc.engine.NativeLoad.errors) { Window(onCloseRequest = desk::requestQuit, visible = !desk.hidden, title = "AbsentMotion", state = state,
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides app.absentmotion.pc.engine.NativeLoad.errors) { Window(onCloseRequest = desk::requestQuit, visible = !desk.hidden, title = "Unbalanced Motion", state = state,
             onPreviewKeyEvent = { it.type == KeyEventType.KeyDown && it.key == Key.Escape && DeskTyping.active == 0 && DeskBack.back() || DeskKeys.handle(desk, it) },
             onKeyEvent = { it.type == KeyEventType.KeyDown && it.key == Key.Escape && DeskTyping.active > 0 && DeskBack.back() || app.absentmotion.desk.DeskGlobalKeys.handle(desk, it) }) {
             DeskFiles.window = window

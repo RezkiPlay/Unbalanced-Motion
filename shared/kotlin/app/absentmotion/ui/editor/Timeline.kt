@@ -6,6 +6,7 @@ import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.ui.tutorial.tutorialGuard
 import app.absentmotion.model.Scene
 import app.absentmotion.model.XmlNode
+import app.absentmotion.editor.keyframedRefs
 import app.absentmotion.model.shownName
 import app.absentmotion.model.defaultCameraId
 import androidx.compose.ui.unit.DpSize
@@ -150,9 +151,16 @@ import app.absentmotion.editor.isPlainGroup
 import app.absentmotion.editor.askUngroup
 import app.absentmotion.editor.canUngroup
 import app.absentmotion.editor.EditorPanel
+import app.absentmotion.editor.KeyframeSelect
 import app.absentmotion.editor.MultiSelect
 import app.absentmotion.editor.EditorState
 import app.absentmotion.editor.PreviewCache
+import app.absentmotion.editor.endChosenAtPlayhead
+import app.absentmotion.editor.endShifts
+import app.absentmotion.editor.keepCopy
+import app.absentmotion.editor.replaceLayerMedia
+import app.absentmotion.media.mediaDeclaration
+import app.absentmotion.platform.rememberMediaPicker
 import app.absentmotion.editor.toggleBookmark
 import app.absentmotion.editor.removeAllBookmarks
 import app.absentmotion.audio.soundUri
@@ -174,6 +182,7 @@ import app.absentmotion.ai.trimmedClip
 import app.absentmotion.ai.withClip
 import app.absentmotion.model.KeyScope
 import app.absentmotion.model.withKeyframesMoved
+import app.absentmotion.model.withKeyframesShifted
 import app.absentmotion.ui.theme.Am
 import app.absentmotion.ui.theme.Motion
 import app.absentmotion.ui.tutorial.TourFacts
@@ -471,7 +480,26 @@ private fun TimelineSurface(view: TimelineView, modifier: Modifier, content: @Co
 private fun DesktopTimelineMenu(view: TimelineView) {
     var stretch by remember { mutableStateOf<Set<Long>?>(null) }
     var styleAt by remember { mutableStateOf<Offset?>(null) }
+    var replaceTarget by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
+    val context = app.absentmotion.platform.LocalContext.current
+    val replacePicker = rememberMediaPicker { uri ->
+        val targetId = replaceTarget
+        replaceTarget = null
+        if (uri != null && targetId != null) {
+            val state = view.state
+            val group = state.groupPath
+            if (!state.settings.keepMediaCopies) runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            scope.launch {
+                val picked = mediaDeclaration(context, uri)?.takeIf { !it.type.startsWith("video/") || it.duration > 0 }
+                if (picked == null) unsupportedPick(context, uri)
+                else {
+                    val kept = state.keepCopy(context, picked)
+                    if (state.groupPath == group) state.replaceLayerMedia(targetId, kept)
+                }
+            }
+        }
+    }
     stretch?.let { StretchSheet(view.state, it) { stretch = null } }
     styleAt?.let { p -> Box(Modifier.offset { IntOffset(p.x.roundToInt(), p.y.roundToInt()) }) { PasteStyleMenu(view.state, chosen = MultiSelect.active) { styleAt = null } } }
     val at = view.menuAt ?: return
@@ -492,6 +520,44 @@ private fun DesktopTimelineMenu(view: TimelineView) {
             if (id != null) {
                 DropdownMenuItem(colors = menuColors, text = { Text(stringResource(R.string.home_duplicate), fontSize = 14.sp) }, onClick = { close { state.duplicateChosen() } })
                 DropdownMenuItem(colors = menuColors, text = { Text(stringResource(R.string.timeline_split), fontSize = 14.sp) }, onClick = { close { state.split() } })
+                val chosenIds = state.chosenLayers.map { it.id }.ifEmpty { listOf(id) }
+                val shifts = state.scene.endShifts(chosenIds, state.frame, state.sampleMs)
+                val extendsEnd = shifts.any { it > 0 }
+                val canEndAtPlayhead = shifts.any { it != 0 }
+                DropdownMenuItem(
+                    colors = menuColors,
+                    text = { Text(stringResource(if (extendsEnd) R.string.a11y_extend_end else R.string.a11y_trim_end), fontSize = 14.sp) },
+                    enabled = canEndAtPlayhead,
+                    onClick = { close { state.endChosenAtPlayhead() } },
+                )
+                if (layer?.mediaFill != null && !MultiSelect.active) {
+                    DropdownMenuItem(
+                        colors = menuColors,
+                        text = { Text(stringResource(R.string.menu_replace_media), fontSize = 14.sp) },
+                        onClick = { close { replaceTarget = id; replacePicker.launch() } },
+                    )
+                }
+                if (layer != null && !MultiSelect.active && layer.kind != "audio") {
+                    if (layer.kind !in setOf("camera", "light")) {
+                        DropdownMenuItem(
+                            colors = menuColors,
+                            text = { Text(stringResource(R.string.layer_tool_rig2d), fontSize = 14.sp) },
+                            onClick = { close { state.selectedId = id; state.playing = false; state.rig2dOpen = true } },
+                        )
+                    }
+                    DropdownMenuItem(
+                        colors = menuColors,
+                        text = { Text(stringResource(R.string.layer_tool_expressions), fontSize = 14.sp) },
+                        onClick = { close { state.selectedId = id; state.playing = false; state.expressionOpen = true } },
+                    )
+                    if (layer.keyframedRefs().isNotEmpty()) {
+                        DropdownMenuItem(
+                            colors = menuColors,
+                            text = { Text(stringResource(R.string.graph_editor_title), fontSize = 14.sp) },
+                            onClick = { close { state.selectedId = id; state.playing = false; state.graphEditorOpen = true } },
+                        )
+                    }
+                }
                 DropdownMenuItem(colors = menuColors, text = { Text(stringResource(R.string.delete), fontSize = 14.sp) }, onClick = { close { state.deleteChosen() } })
                 if (MultiSelect.active && MultiSelect.ids.size > 1) DropdownMenuItem(colors = menuColors, text = { Text(stringResource(R.string.structure_group), fontSize = 14.sp) }, onClick = { close { scope.launch { state.groupLayersCentred(MultiSelect.ids) } } })
                 if (MultiSelect.active && MultiSelect.ids.size > 1) DropdownMenuItem(colors = menuColors, text = { Text(stringResource(R.string.multi_stretch_timing), fontSize = 14.sp) }, enabled = state.chosenLayers.any { it.endTime > it.startTime }, onClick = { close { state.playing = false; stretch = MultiSelect.ids } })
@@ -903,6 +969,7 @@ private class TimelineView(val state: EditorState, density: Density, private val
     private var keyMs = 0f
     private var keyLayer: Layer? = null
     private var keyScope: KeyScope? = null
+    private var keySelected: Set<Int> = emptySet()
 
     var moveId by mutableStateOf<Long?>(null)
         private set
@@ -1445,6 +1512,7 @@ private class TimelineView(val state: EditorState, density: Density, private val
         state.playing = false
         keyLayer = state.scene.layer(hit.id)
         keyScope = scope
+        keySelected = if (KeyframeSelect.active && KeyframeSelect.layerId == hit.id && hit.frame in KeyframeSelect.frames) KeyframeSelect.frames else emptySet()
         keyFrom = hit.frame
         keyFrame = hit.frame
         keyMs = TimelineMath.frameTimeMs(hit.frame, fps)
@@ -1467,9 +1535,20 @@ private class TimelineView(val state: EditorState, density: Density, private val
         val scene = state.scene
         keyMs += dx / timeScale().pxPerMs
         val snap = snapNear(keyMs)
-        val frame = (snap ?: TimelineMath.nearestFrame(keyMs, fps)).coerceIn(scene.frameAt(original.startTime), scene.frameAt(original.endTime))
+        val minFrame = scene.frameAt(original.startTime)
+        val maxFrame = scene.frameAt(original.endTime)
+        val frame = (snap ?: TimelineMath.nearestFrame(keyMs, fps)).coerceIn(minFrame, maxFrame)
         showSnap(snap, frame)
         if (frame == keyFrame) return
+        if (keySelected.isNotEmpty()) {
+            val delta = (frame - keyFrom).coerceIn(minFrame - keySelected.min(), maxFrame - keySelected.max())
+            val clampedFrame = keyFrom + delta
+            if (clampedFrame == keyFrame) return
+            keyFrame = clampedFrame
+            state.edit(KEY_MOVE) { s -> s.update(original.id) { original.withKeyframesShifted(keySelected, delta, s, keyScope) } }
+            KeyframeSelect.frames = keySelected.mapTo(HashSet()) { it + delta }
+            return
+        }
         keyFrame = frame
         state.edit(KEY_MOVE) { s -> s.update(original.id) { original.withKeyframesMoved(keyFrom, frame, s, keyScope) } }
     }
@@ -1481,9 +1560,13 @@ private class TimelineView(val state: EditorState, density: Density, private val
 
     private fun dropKey(commit: Boolean) {
         val original = keyLayer
-        if (!commit || original == null || state.scene.layer(original.id)?.node == original.node) state.cancelGesture(KEY_MOVE)
+        if (!commit || original == null || state.scene.layer(original.id)?.node == original.node) {
+            state.cancelGesture(KEY_MOVE)
+            if (keySelected.isNotEmpty() && KeyframeSelect.layerId == original?.id) KeyframeSelect.frames = keySelected
+        }
         keyLayer = null
         keyId = null
+        keySelected = emptySet()
     }
 
     fun longPress(hit: Hit, y: Float, slop: Float): Boolean {
@@ -2539,7 +2622,7 @@ private fun DrawScope.drawRow(
     val labelLeft = if (deskLayout) max(left, headerWidth) else left
     drawLabel(layer.shownName(), measurer, if (missing && right > left) drawMissingBar(outline, left, right, barTop, barBottom, labelLeft) else labelLeft, right, barTop, barBottom, labelStyle, mediaLabel)
     drawOtherKeys(otherKeys, scene, time, left, right, centre, outline)
-    drawKeyframes(keyFrames, scene, selected, frame, time, left, right, centre, outline, appear, held, hoverKey)
+    drawKeyframes(keyFrames, scene, selected, frame, time, left, right, centre, outline, appear, held, hoverKey, if (KeyframeSelect.active && KeyframeSelect.layerId == layer.id) KeyframeSelect.frames else emptySet())
     if (deskLayout) {
         val chosen = selected || layer.id in MultiSelect.ids
         drawDeskClipFrame(left, right, barTop, barBottom, headerWidth, chosen, hovered, limit)
@@ -2654,14 +2737,15 @@ private fun DrawScope.drawBar(outline: Path, left: Float, right: Float, top: Flo
     }
 }
 
-private fun DrawScope.drawKeyframes(frames: List<Int>, scene: Scene, selected: Boolean, frame: Int, time: TimeScale, left: Float, right: Float, centre: Float, outline: Path, appear: Float = 1f, held: Int? = null, hoverKey: Int? = null) {
+private fun DrawScope.drawKeyframes(frames: List<Int>, scene: Scene, selected: Boolean, frame: Int, time: TimeScale, left: Float, right: Float, centre: Float, outline: Path, appear: Float = 1f, held: Int? = null, hoverKey: Int? = null, selectedKeys: Set<Int> = emptySet()) {
     if (frames.isEmpty()) return
     val grabbed = held?.let { h -> frames.minByOrNull { abs(it - h) } }
     clipRect(left = max(left, 0f), right = min(right, size.width)) {
         for (keyFrame in frames) {
             val x = time.x(scene.frameStart(keyFrame).toFloat())
             if (x < -KeyHere.width.toPx() || x > size.width + KeyHere.width.toPx()) continue
-            val here = selected && (keyFrame == frame || keyFrame == grabbed)
+            val picked = selected && keyFrame in selectedKeys
+            val here = selected && (keyFrame == frame || keyFrame == grabbed || picked)
             val grow = (if (selected) 0.7f + 0.3f * appear else 1f) * if (deskLayout && keyFrame == hoverKey) 1.25f else 1f
             val half = (if (here) KeyHere else if (selected) KeyOther else KeyFaint).let { Offset(it.width.toPx() / 2 * grow, it.height.toPx() / 2 * grow) }
             outline.rewind()
@@ -2676,7 +2760,7 @@ private fun DrawScope.drawKeyframes(frames: List<Int>, scene: Scene, selected: B
             }
             if (here) drawPath(outline, Am.Accent, style = Stroke(3.55.dp.toPx()))
             drawPath(outline, Color.Black, style = Stroke(1.4.dp.toPx()))
-            drawPath(outline, if (keyFrame == grabbed) Am.Accent else Color.White)
+            drawPath(outline, if (keyFrame == grabbed || picked) Am.Accent else Color.White)
         }
     }
 }

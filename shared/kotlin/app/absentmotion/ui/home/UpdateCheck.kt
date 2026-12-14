@@ -94,6 +94,11 @@ internal object Updates {
     }
 
     fun check(context: Context, settings: AppSettings, manual: Boolean) {
+        if (source === GitHubSource) {
+            // Standalone Unbalanced Motion fork: never pull/overwrite with upstream AbsentMotion binaries
+            if (manual) answer = UpdateAnswer.Latest
+            return
+        }
         if (manual && Updater.reveal()) return
         if (manual && checking) return
         if (manual) checking = true

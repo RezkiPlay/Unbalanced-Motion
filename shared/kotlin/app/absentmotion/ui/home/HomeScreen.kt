@@ -435,7 +435,7 @@ private fun TopBar(onMenu: () -> Unit, onSettings: () -> Unit, search: String?, 
             enter = fadeIn(fade),
             exit = fadeOut(fade),
         ) {
-            Text("AbsentMotion", color = Am.Navy, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            Text("Unbalanced Motion", color = Am.Navy, fontSize = 22.sp, fontWeight = FontWeight.Medium)
         }
         AnimatedVisibility(
             !searching,

@@ -435,13 +435,15 @@ object PreviewCache {
                 while (!built.put(frame, stored)) if (!built.evictFarther(at, frame)) { revise(force = true); return }
                 revise()
                 val elapsed = System.nanoTime() - started
-                if (elapsed > 80_000_000L) {
-                    slowUntilNs = System.nanoTime() + 10_000_000_000L
+                val slowLimitNs = if (built.raw) 250_000_000L else 80_000_000L
+                if (elapsed > slowLimitNs) {
+                    val backoffMs = if (built.raw) 1_500L else 10_000L
+                    slowUntilNs = System.nanoTime() + backoffMs * 1_000_000L
                     if (!built.raw) return
-                    delay(10_000L)
+                    delay(backoffMs)
                     continue
                 }
-                delay(maxOf(30L, elapsed / 1_000_000))
+                delay(if (built.raw) maxOf(8L, elapsed / 2_000_000) else maxOf(30L, elapsed / 1_000_000))
             }
             revise(force = true)
         } catch (e: CancellationException) {
@@ -477,15 +479,22 @@ object PreviewCache {
         val divisor = state.settings.previewQuality.divisor
         val (width, height) = cacheFrameSize(scene.width, scene.height, fit, divisor)
         val manager = app.getSystemService(ActivityManager::class.java)
+        val rawBudget = if (PlatformFeatures.desktop) {
+            rawStoreBudget(Runtime.getRuntime().maxMemory(), ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }.totalMem)
+        } else 0L
+        val rawFrameBytes = width.toLong() * height * 4L
+        val totalFrames = scene.lastFrame.coerceAtLeast(0) + 1L
         val memory = storeBudget(previewCacheBudget(manager?.memoryClass ?: 128, manager?.isLowRamDevice == true, Tier.compatible), width, height)
         val folder = app.cacheDir
         val onDisk = runCatching { diskBudget(folder.usableSpace) }.getOrDefault(0L)
-        val budget = maxOf(memory, onDisk)
-        val expected = previewRange(scene.lastFrame, state.frame, budget, width, height)
-        val range = expected.first..maxOf(scene.lastFrame, 0)
         val next = keyOf(state)
         val cell = checkerCell
         val kept = store?.takeIf { paused && !automatic && phase == Phase.Ready && key == next && storeSize == width to height }
+        val useRaw = kept?.raw ?: (PlatformFeatures.desktop && rawBudget >= rawFrameBytes * totalFrames && rawBudget >= rawFrameBytes * 30L)
+        val budget = if (useRaw) rawBudget else maxOf(memory, onDisk)
+        val expected = if (useRaw) renderRange(scene.lastFrame, state.frame, (rawBudget / maxOf(1L, rawFrameBytes)).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt())
+        else previewRange(scene.lastFrame, state.frame, budget, width, height)
+        val range = expected.first..maxOf(scene.lastFrame, 0)
         if (kept != null && (!resumable || kept.last >= scene.lastFrame)) {
             paused = false
             rendered = next
@@ -508,7 +517,9 @@ object PreviewCache {
             var made: FrameStore? = null
             try {
                 val started = System.nanoTime()
-                val built = kept ?: withContext(Dispatchers.IO) {
+                val built = kept ?: if (useRaw) {
+                    FrameStore(range.first, rawBudget, raw = true)
+                } else withContext(Dispatchers.IO) {
                     folder.listFiles { f -> f.name.startsWith(CACHE_PREFIX) }?.forEach { it.delete() }
                     if (onDisk > memory) runCatching { FrameStore(range.first, budget, java.io.File(folder, CACHE_PREFIX + System.nanoTime() + ".bin")) }.getOrNull() else null
                 } ?: FrameStore(range.first, memory)
@@ -556,11 +567,11 @@ object PreviewCache {
 
     private suspend fun renderFrames(engine: EngineThread, scene: Scene, range: IntRange, expected: Int, total: Int, width: Int, height: Int, cell: Float, accurateBlur: Boolean, built: FrameStore,
                                      ready: (Long) -> Unit): Outcome =
-        engine.exportSession(scene, Smoothing(), scene.fps) {
+        engine.exportSession(scene, Smoothing(), scene.fps, preview = true) {
             ready(engine.mediaRevision.value)
             stillNs = 0L
             encodeNs = 0L
-            val encoders = arrayOf(Encoder(width, height), Encoder(width, height))
+            val encoders = if (built.raw) emptyArray() else arrayOf(Encoder(width, height), Encoder(width, height))
             try {
                 coroutineScope {
                     var pending: Deferred<ByteArray?>? = null
@@ -581,10 +592,17 @@ object PreviewCache {
                         stillNs += System.nanoTime() - started
                         keep()?.let { return@coroutineScope it }
                         if (pixels == null) return@coroutineScope Outcome.Failed
-                        val encoder = encoders[index and 1]
-                        pending = async(Dispatchers.Default) {
-                            val began = System.nanoTime()
-                            encoder.encode(pixels, cell).also { encodeNs += System.nanoTime() - began }
+                        if (built.raw) {
+                            pending = async(Dispatchers.Default) {
+                                val began = System.nanoTime()
+                                pixels.also { flattenOnChecker(it, width, height, cell) }.also { encodeNs += System.nanoTime() - began }
+                            }
+                        } else {
+                            val encoder = encoders[index and 1]
+                            pending = async(Dispatchers.Default) {
+                                val began = System.nanoTime()
+                                encoder.encode(pixels, cell).also { encodeNs += System.nanoTime() - began }
+                            }
                         }
                     }
                     keep() ?: Outcome.Done

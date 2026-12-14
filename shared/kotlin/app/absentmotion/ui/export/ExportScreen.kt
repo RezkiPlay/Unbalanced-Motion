@@ -2161,7 +2161,7 @@ private fun PickerStill(scene: Scene, timeMs: Int, engine: EngineThread, modifie
         val (quickW, quickH) = sized(PickerQuickEdge)
         val (sharpW, sharpH) = sized(PickerSharpEdge)
         try {
-            engine.exportSession(scene) {
+            engine.exportSession(scene, preview = true) {
                 var drawn = -1
                 while (true) {
                     val at = wanted

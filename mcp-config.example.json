@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "unbalanced-motion": {
+      "command": "F:\\unbalanced motion\\pc\\build\\compose\\binaries\\main\\app\\UnbalancedMotion\\UnbalancedMotion.exe",
+      "args": ["--mcp"]
+    }
+  }
+}

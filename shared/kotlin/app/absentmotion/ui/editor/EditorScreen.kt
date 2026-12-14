@@ -56,6 +56,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
+import app.absentmotion.editor.easing
+import app.absentmotion.editor.setEasing
+import app.absentmotion.editor.setEasingEverywhere
 import app.absentmotion.editor.MultiSelect
 import app.absentmotion.editor.stepBack
 import app.absentmotion.editor.ungroupQuestion
@@ -185,6 +188,25 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
         )
     }
     MissingMediaCheck(state)
+    androidx.compose.runtime.LaunchedEffect(state.selectedId) {
+        state.rig2dOpen = false
+        state.expressionOpen = false
+        state.graphEditorOpen = false
+        state.curveLibraryOpen = false
+    }
+    if (state.rig2dOpen) state.selectedId?.let { state.scene.layer(it) }?.let { Rig2DSheet(state, it) { state.rig2dOpen = false } }
+    if (state.expressionOpen) state.selectedId?.let { state.scene.layer(it) }?.let { ExpressionSheet(state, it) { state.expressionOpen = false } }
+    if (state.graphEditorOpen) state.selectedId?.let { state.scene.layer(it) }?.let { KeyframeGraphSheet(state, it) { state.graphEditorOpen = false } }
+    if (state.curveLibraryOpen) {
+        CurveLibrarySheet(
+            currentEasing = state.easing ?: app.absentmotion.model.Easing.Linear,
+            onApply = { state.setEasing(it) },
+            onApplyAll = if (state.keyTarget != null) {
+                { state.setEasingEverywhere(it) }
+            } else null,
+            onClose = { state.curveLibraryOpen = false },
+        )
+    }
     Box(Modifier.fillMaxSize()) {
         if (deskLayout) {
             if (app.absentmotion.platform.PlatformFeatures.desktop) DeskWorkspace(state, onExit, addLibrary)

@@ -128,7 +128,7 @@ object GpuGuard {
             software = true
             useProcessor(true)
             runCatching { starting.delete() }
-            if (crashed || probe == false) runCatching { app.absentmotion.desk.DeskNotify.show("AbsentMotion", app.absentmotion.i18n.AppText.get(R.string.gpu_software_fallback)) }
+            if (crashed || probe == false) runCatching { app.absentmotion.desk.DeskNotify.show("Unbalanced Motion", app.absentmotion.i18n.AppText.get(R.string.gpu_software_fallback)) }
             return DesktopNative.create()
         }
         runCatching { dir.mkdirs(); starting.writeText("1") }

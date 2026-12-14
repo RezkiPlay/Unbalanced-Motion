@@ -97,7 +97,11 @@ import kotlinx.coroutines.launch
 import app.absentmotion.editor.screenshotFrame
 import app.absentmotion.editor.canScreenshot
 import app.absentmotion.editor.openCrop
+import app.absentmotion.editor.keepCopy
 import app.absentmotion.editor.moveClipEdges
+import app.absentmotion.editor.replaceLayerMedia
+import app.absentmotion.media.mediaDeclaration
+import app.absentmotion.platform.rememberMediaPicker
 import app.absentmotion.editor.split
 import app.absentmotion.editor.stepBack
 import app.absentmotion.editor.trimEnd
@@ -261,8 +265,24 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
         val outside = stringResource(R.string.screenshot_outside)
         val saved = stringResource(R.string.screenshot_saved)
         val failed = stringResource(R.string.screenshot_failed)
+        val replaceMediaPicker = rememberMediaPicker { uri ->
+            val targetId = state.selectedId
+            if (uri != null && targetId != null) {
+                val group = state.groupPath
+                if (!state.settings.keepMediaCopies) runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                editorScope.launch {
+                    val picked = mediaDeclaration(context, uri)?.takeIf { !it.type.startsWith("video/") || it.duration > 0 }
+                    if (picked == null) unsupportedPick(context, uri)
+                    else {
+                        val kept = state.keepCopy(context, picked)
+                        if (state.groupPath == group) state.replaceLayerMedia(targetId, kept)
+                    }
+                }
+            }
+        }
         val modelFacts = if (kind == "model") app.absentmotion.ui.editor.panels.rememberModelFacts(still) else null
         val more = listOfNotNull(
+            if (still?.mediaFill != null) Tile(ReplaceMediaTool) { replaceMediaPicker.launch() } else null,
             if (kind == "embedScene" && still.link != null && still.isEditableGroup) Tile(ElementPropsButton) { properties = true } else null,
             if (kind == "model") Tile(TexturesTool) { state.panel = EditorPanel.Textures } else null,
             if (kind == "model" && modelFacts?.bones?.isNotEmpty() == true) Tile(PoseTool) { state.panel = EditorPanel.Pose } else null,
@@ -290,7 +310,16 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
                 else if (storage.ready { shoot() }) shoot()
             } else null,
             if (still?.paintable == true) Tile(DrawOnLayer) { state.paintOnLayer() } else null,
+            if (still != null && still.keyframedRefs().isNotEmpty()) Tile(GraphEditorTool) { state.playing = false; state.graphEditorOpen = true } else null,
             if (still != null && still.keyframedRefs().isNotEmpty()) Tile(LoopTool) { state.loopOpen = true } else null,
+            if (still != null && kind !in setOf("audio", "camera", "light")) Tile(
+                Rig2DTool,
+                active = app.absentmotion.editor.Rig2D.hasPhysicsBackup(still) || app.absentmotion.editor.Rig2D.findIkBindingForLayer(state.scene, still.id) != null,
+            ) { state.playing = false; state.rig2dOpen = true } else null,
+            if (still != null && kind != "audio") Tile(
+                ExpressionsTool,
+                active = app.absentmotion.editor.ExpressionEngine.expressionsOf(still).isNotEmpty(),
+            ) { state.playing = false; state.expressionOpen = true } else null,
         ) + rememberToolButtons(state, still).map { button -> Tile(Tool(0, button.icon, 19.4f, button.label), enabled = !button.busy, onClick = button.press) }
         if (side) (rows.flatten() + more).let { tiles -> sideColumns(tiles.size, LocalSideHeight.current).let { TileRows(tiles.chunked(it), it) } }
         else if (more.isEmpty()) TileRows(rows, null)
@@ -424,11 +453,15 @@ private val AiTools = Tool(R.string.ai, PanelIcons.Bot, 19.4f)
 private val BeatMarkersTool = Tool(R.string.beat_markers_title, AudioIcons.BeatMarker, 19.4f)
 private val BeatLinkTool = Tool(R.string.beat_link, AudioIcons.Beat, 19.4f)
 private val LoopTool = Tool(R.string.loop, PanelIcons.Animate, 19.4f)
+private val GraphEditorTool = Tool(R.string.layer_tool_graph_editor, PanelIcons.Easing, 19.4f)
+private val Rig2DTool = Tool(R.string.layer_tool_rig2d, PanelIcons.Bone, 19.4f)
+private val ExpressionsTool = Tool(R.string.layer_tool_expressions, PanelIcons.RgbSliders, 19.4f)
 private const val ToolPageSnapMs = 120
 private val EditGroup = Tool(R.string.layer_tool_edit_group, SelectionIcons.EnterGroup, 18.1f)
 private val FramePick = Tool(R.string.layer_tool_frame, app.absentmotion.ui.home.HomeIcons.FrameRate, 18.1f)
 private val CutoutEdge = Tool(R.string.cutout_edge, PanelIcons.TabBorder, 18.1f)
 private val ReverseTool = Tool(R.string.speed_reverse, PanelIcons.Reverse, 19.4f)
+private val ReplaceMediaTool = Tool(R.string.menu_replace_media, PanelIcons.FillMedia, 18.1f)
 private val ScreenshotTool = Tool(R.string.layer_tool_screenshot, PanelIcons.Screenshot, 19.4f)
 private val TexturesTool = Tool(R.string.model_textures, PanelIcons.Textures, 19.4f)
 private val PoseTool = Tool(R.string.model_pose, PanelIcons.Bone, 19.4f)

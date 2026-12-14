@@ -441,6 +441,10 @@ class EditorState(
     var easingOpen by mutableStateOf(false)
 
     var loopOpen by mutableStateOf(false)
+    var rig2dOpen by mutableStateOf(false)
+    var expressionOpen by mutableStateOf(false)
+    var graphEditorOpen by mutableStateOf(false)
+    var curveLibraryOpen by mutableStateOf(false)
 
     var beatMarkersOpen by mutableStateOf(false)
 

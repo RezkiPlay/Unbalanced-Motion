@@ -22,6 +22,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import app.absentmotion.R
 import app.absentmotion.editor.EditorState
+import app.absentmotion.editor.KeyframeSelect
+import app.absentmotion.editor.copyKeyframes
+import app.absentmotion.editor.deleteSelectedKeyframes
+import app.absentmotion.editor.deselectKeyframes
+import app.absentmotion.editor.selectAllKeyframes
 import app.absentmotion.ui.theme.Am
 
 @Composable
@@ -47,10 +52,37 @@ internal fun RecordingKeyframeButton(
     Box(modifier.then(secondary).then(if (enabled) Modifier.combinedClickable(onLongClick = { open = true }, onClick = onClick) else Modifier), Alignment.Center) {
         content()
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Am.Field) {
+            val layer = state.selected
+            val keyCount = layer?.keyframeTimes(state.keyScope)?.size ?: 0
+            val selectedHere = KeyframeSelect.active && KeyframeSelect.layerId == state.selectedId
+            val colors = MenuDefaults.itemColors(textColor = Am.OnDark, disabledTextColor = Am.OnDark.copy(alpha = 0.38f))
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.keyframe_select_all)) },
+                enabled = keyCount > 0,
+                colors = colors,
+                onClick = { state.selectAllKeyframes(); open = false },
+            )
+            if (selectedHere) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.keyframe_copy_selected)) },
+                    colors = colors,
+                    onClick = { state.copyKeyframes(); open = false },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.keyframe_delete_selected)) },
+                    colors = colors,
+                    onClick = { state.deleteSelectedKeyframes(); open = false },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.keyframe_deselect)) },
+                    colors = colors,
+                    onClick = { state.deselectKeyframes(); open = false },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.record_overwrite)) },
                 trailingIcon = { if (state.settings.overwriteRecording) Text("✓", color = Am.Accent) },
-                colors = MenuDefaults.itemColors(textColor = Am.OnDark),
+                colors = colors,
                 onClick = { state.settings.overwriteRecording = !state.settings.overwriteRecording; open = false },
             )
             if (app.absentmotion.ui.adaptive.deskLayout) ShortcutItems(app.absentmotion.desk.Shortcut.AddKeyframe, divider = true) { open = false }
