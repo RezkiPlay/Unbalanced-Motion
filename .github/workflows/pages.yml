@@ -1,15 +1,6 @@
 name: pages
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'site/**'
-      - 'tools/site_build.py'
-      - 'shared/assets/effects/**'
-      - 'version.properties'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:

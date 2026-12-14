@@ -8059,6 +8059,24 @@
     }
    }
   },
+  "slidercontrol": {
+   "description": "Four live keyframeable numeric channels for driving expressions and real-time GPU Master Slider value links across layers.",
+   "name": "Slider Control",
+   "params": {
+    "slider1": {
+     "label": "Slider 1"
+    },
+    "slider2": {
+     "label": "Slider 2"
+    },
+    "slider3": {
+     "label": "Slider 3"
+    },
+    "slider4": {
+     "label": "Slider 4"
+    }
+   }
+  },
   "smear": {
    "description": "Crea una estela en la capa en una dirección y una longitud fijas, como si se moviera rápido.",
    "name": "Estela",

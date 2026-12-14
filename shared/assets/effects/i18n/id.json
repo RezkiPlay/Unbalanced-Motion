@@ -8059,6 +8059,24 @@
     }
    }
   },
+  "slidercontrol": {
+   "description": "Empat saluran nilai numerik yang bisa di-keyframe untuk menggerakkan ekspresi dan tautan Master Slider GPU secara real-time di banyak lapisan.",
+   "name": "Kontrol Slider",
+   "params": {
+    "slider1": {
+     "label": "Slider 1"
+    },
+    "slider2": {
+     "label": "Slider 2"
+    },
+    "slider3": {
+     "label": "Slider 3"
+    },
+    "slider4": {
+     "label": "Slider 4"
+    }
+   }
+  },
   "smear": {
    "description": "Membuat lapisan memanjang ke satu arah dengan panjang tetap, seolah bergerak cepat.",
    "name": "Smear",
