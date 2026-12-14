@@ -24,10 +24,17 @@ import app.absentmotion.model.modelUris
 import app.absentmotion.platform.readAtMost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 class MediaLibrary(context: Context, private val engine: EngineThread) {
     private val appContext = context.applicationContext
@@ -36,6 +43,7 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
     private val loaded = mutableMapOf<String, Triple<MediaDeclaration?, String?, Pair<Int, Int>>>()
     private val models = mutableMapOf<String, Triple<String?, Pair<Pair<Int, Int>, Int>, Int>>()
     private val versions = VersionCache()
+    private val probedSizes = mutableMapOf<String, Pair<String?, Pair<Int, Int>>>()
     private val pictureBudget = runCatching { android.app.ActivityManager.MemoryInfo().also { appContext.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem / 8 }.getOrDefault(0L)
     @Volatile var pinned: Scene? = null
 
@@ -46,6 +54,7 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
             withContext(NonCancellable) {
                 engine.setPicture(uri, null)
                 loaded.remove(uri)
+                probedSizes.remove(uri)
                 versions.forget(uri)
                 engine.publishSource(uri, null)
             }
@@ -56,10 +65,10 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
                 models.remove(uri)
             }
         }
-        prepareLocked(scene)
+        prepareLocked(scene, fullResolution = false)
     }
 
-    suspend fun prepare(scene: Scene) = lock.withLock { prepareLocked(scene) }
+    suspend fun prepare(scene: Scene, fullResolution: Boolean = false) = lock.withLock { prepareLocked(scene, fullResolution) }
 
     private suspend fun versionOf(uri: String): String? {
         val known = versions.get(uri)
@@ -69,30 +78,102 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
         return fresh.ifEmpty { null }
     }
 
-    private suspend fun prepareLocked(scene: Scene) {
+    private suspend fun probePictureBounds(uri: String, version: String?): Pair<Int, Int>? {
+        val cached = probedSizes[uri]
+        if (cached != null && cached.first == version) return cached.second
+        val parsed = withContext(Dispatchers.IO) {
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (parsed != null) probedSizes[uri] = version to parsed
+        return parsed
+    }
+
+    private suspend fun prepareLocked(scene: Scene, fullResolution: Boolean) {
         val scenes = listOfNotNull(scene, pinned)
         val canvas = scenes.maxOf { maxOf(it.width, it.height) }
-        val limit = sharedPictureLimit(pictureLimit(engine.maxPictureSize(), canvas, pinned == null && app.absentmotion.library.AppSettings.lighterPreview(appContext)),
-            canvas, scenes.flatMapTo(HashSet()) { it.node.imageUris() }.size, pictureBudget)
-        val generation = engine.generation to limit
+        val allImageUris = scenes.flatMapTo(HashSet()) { it.node.imageUris() }
+        val maxTexture = engine.maxPictureSize()
+        val lighter = !fullResolution && app.absentmotion.library.AppSettings.lighterPreview(appContext)
+        val baseLimit = sharedPictureLimit(pictureLimit(maxTexture, canvas, lighter), canvas, allImageUris.size, pictureBudget)
+        val optimizePreview = !fullResolution && app.absentmotion.library.PreviewImageOptimization.enabled.value
+        val sceneUris = scene.node.imageUris().toList()
+        val uriVersions = HashMap<String, String?>(allImageUris.size)
+        for (uri in allImageUris) uriVersions[uri] = versionOf(uri)
+        val optimizedLimits = if (optimizePreview && allImageUris.isNotEmpty()) {
+            val probeGate = Semaphore(4)
+            val sizes = coroutineScope {
+                allImageUris.map { uri ->
+                    async {
+                        probeGate.withPermit {
+                            probePictureBounds(uri, uriVersions[uri])?.let { uri to it }
+                        }
+                    }
+                }.awaitAll()
+            }.filterNotNull().toMap()
+            val maxSideCap = if (lighter) minOf(PREVIEW_IMAGE_MAX_SIDE, maxOf(1024, canvas)) else PREVIEW_IMAGE_MAX_SIDE
+            planPreviewPictureLimits(sizes, maxTexture, PREVIEW_IMAGE_VRAM_BUDGET, maxSideCap)
+        } else emptyMap()
+        val generation = engine.generation
         val alight = scene.fromAlight
-        loadPictures(scene.node.imageUris(), loaded,
-            { uri -> Triple(scene.media(uri) ?: loaded[uri]?.first, versionOf(uri)?.let { if (alight) "$it#alight" else it }, generation) },
-            { uri ->
-                withContext(Dispatchers.IO) { decodePicture(resolver, Uri.parse(uri), limit, alightColours = alight) }
-                    .also { Log.i("AMMedia", "picture $uri ${it?.width}x${it?.height} limit $limit") }
-            },
-            forget = { uri -> engine.setPicture(uri, null) },
-        ) { uri, bitmap -> try { engine.setPicture(uri, bitmap) } finally { bitmap.recycle() } }
-        for (uri in scene.node.imageUris()) engine.publishSource(uri, pictureIdentity(loaded[uri]?.second, loaded[uri]?.third?.first, engine.instance))
+        val keys = HashMap<String, Triple<MediaDeclaration?, String?, Pair<Int, Int>>>(sceneUris.size)
+        val limits = HashMap<String, Int>(sceneUris.size)
+        val toDecode = ArrayList<String>()
+        for (uri in sceneUris) {
+            val uriLimit = minOf(baseLimit, optimizedLimits[uri] ?: baseLimit)
+            val key = Triple(scene.media(uri) ?: loaded[uri]?.first, uriVersions[uri]?.let { if (alight) "$it#alight" else it }, generation to uriLimit)
+            keys[uri] = key
+            limits[uri] = uriLimit
+            if (loaded[uri] != key) toDecode += uri
+        }
+        if (toDecode.isNotEmpty()) {
+            val decodeGate = Semaphore(if (fullResolution) 2 else 4)
+            val installLock = Mutex()
+            coroutineScope {
+                toDecode.map { uri ->
+                    val uriLimit = limits.getValue(uri)
+                    val key = keys.getValue(uri)
+                    async(Dispatchers.IO) {
+                        val bitmap = decodeGate.withPermit {
+                            decodePicture(resolver, Uri.parse(uri), uriLimit, alightColours = alight)
+                                .also { Log.i("AMMedia", "picture $uri ${it?.width}x${it?.height} limit $uriLimit opt=$optimizePreview") }
+                        }
+                        if (bitmap == null) {
+                            installLock.withLock {
+                                withContext(NonCancellable) {
+                                    if (loaded.remove(uri) != null) engine.setPicture(uri, null)
+                                }
+                            }
+                        } else {
+                            try {
+                                installLock.withLock {
+                                    withContext(NonCancellable) {
+                                        if (engine.setPicture(uri, bitmap)) loaded[uri] = key
+                                    }
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        for (uri in sceneUris) engine.publishSource(uri, pictureIdentity(loaded[uri]?.second, loaded[uri]?.third?.first, engine.instance))
         val budget = ModelDetail.budget.value
+        val modelGen = generation to baseLimit
         for (uri in scene.node.modelUris()) {
             val version = versionOf(modelSource(uri))
-            if (models[uri]?.let { it.first == version && it.second == generation to budget } == true) continue
-            val (mesh, textures) = withContext(Dispatchers.IO) { loadModel(resolver, uri, limit, budget) } ?: continue
+            if (models[uri]?.let { it.first == version && it.second == modelGen to budget } == true) continue
+            val (mesh, textures) = withContext(Dispatchers.IO) { loadModel(resolver, uri, baseLimit, budget) } ?: continue
             withContext(NonCancellable) {
                 try {
-                    if (engine.setModel(uri, mesh, textures)) models[uri] = Triple(version, generation to budget, textures.size)
+                    if (engine.setModel(uri, mesh, textures)) models[uri] = Triple(version, modelGen to budget, textures.size)
                 } finally { textures.forEach { it?.recycle() } }
             }
         }
@@ -116,6 +197,48 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
 }
 
 internal const val MIN_PICTURE_LIMIT = 4096
+internal const val PREVIEW_IMAGE_MAX_SIDE = 2048
+internal const val PREVIEW_IMAGE_MIN_SIDE = 256
+internal const val PREVIEW_IMAGE_VRAM_BUDGET = 96L shl 20
+
+internal fun planPreviewPictureLimits(
+    sizes: Map<String, Pair<Int, Int>>,
+    maxTexture: Int,
+    budgetBytes: Long = PREVIEW_IMAGE_VRAM_BUDGET,
+    maxSideCap: Int = PREVIEW_IMAGE_MAX_SIDE,
+): Map<String, Int> {
+    if (sizes.isEmpty()) return emptyMap()
+    val cap = minOf(maxTexture.coerceAtLeast(PREVIEW_IMAGE_MIN_SIDE), maxSideCap.coerceAtLeast(PREVIEW_IMAGE_MIN_SIDE))
+    val capped = LinkedHashMap<String, Pair<Int, Int>>(sizes.size)
+    for ((uri, sz) in sizes) {
+        val (w, h) = sz
+        if (w <= 0 || h <= 0) continue
+        val longest = maxOf(w, h)
+        if (longest > cap) {
+            val ratio = cap.toDouble() / longest
+            capped[uri] = maxOf(1, (w * ratio).roundToInt()) to maxOf(1, (h * ratio).roundToInt())
+        } else {
+            capped[uri] = sz
+        }
+    }
+    val totalBytes = capped.values.sumOf { it.first.toLong() * it.second * 4L }
+    if (totalBytes <= budgetBytes) {
+        return capped.mapValues { (_, sz) -> maxOf(sz.first, sz.second) }
+    }
+    var fixedBytes = 0L
+    var shrinkableBytes = 0L
+    for ((w, h) in capped.values) {
+        val bytes = w.toLong() * h * 4L
+        if (maxOf(w, h) <= PREVIEW_IMAGE_MIN_SIDE) fixedBytes += bytes else shrinkableBytes += bytes
+    }
+    val available = maxOf(budgetBytes / 4, budgetBytes - fixedBytes)
+    val scale = if (shrinkableBytes > 0) sqrt(available.toDouble() / shrinkableBytes.toDouble()).coerceIn(0.05, 1.0) else 1.0
+    return capped.mapValues { (_, sz) ->
+        val longest = maxOf(sz.first, sz.second)
+        if (longest <= PREVIEW_IMAGE_MIN_SIDE) longest
+        else maxOf(PREVIEW_IMAGE_MIN_SIDE, (longest * scale).roundToInt())
+    }
+}
 
 internal fun pictureIdentity(version: String?, generation: Int?, instance: Long): String? = if (version == null || generation == null) null else "$version@$instance.$generation"
 

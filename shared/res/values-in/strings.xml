@@ -3306,7 +3306,7 @@
     <string name="settings_discord_status_invalid">ID tidak valid (harus 17–20 angka)</string>
     <string name="settings_discord_status_active">Aktif sebagai Unbalanced Motion</string>
     <string name="settings_ui_scale">Skala antarmuka</string>
-    <string name="settings_ui_scale_note">Atur ukuran tombol, panel, dan teks (100%–150%). Pintasan: Ctrl+= / Ctrl+- / Ctrl+0.</string>
+    <string name="settings_ui_scale_note" formatted="false">Atur ukuran tombol, panel, dan teks (100%–150%). Pintasan: Ctrl+= / Ctrl+- / Ctrl+0.</string>
     <string name="settings_gpu_status">Kartu grafis (GPU)</string>
     <string name="settings_gpu_active">Aktif · %1$s (Vulkan)</string>
     <string name="settings_gpu_software">Render perangkat lunak (CPU)</string>

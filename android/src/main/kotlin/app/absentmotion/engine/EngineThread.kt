@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import app.absentmotion.R
 import app.absentmotion.audio.AudioEngine
@@ -209,6 +210,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     private var mediaKey: List<Any?>? = null
     private var walkNode: app.absentmotion.model.XmlNode? = null
     private var walkBudget = -1
+    private var walkPreviewOpt = true
     private var walkFonts: List<String> = emptyList()
     private var walkImages: Set<String> = emptySet()
     private var walkKey: List<Any?> = emptyList()
@@ -228,6 +230,9 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 pendingScene.fontsChanged(); pictureRevision.update { it + 1 }; requestRender()
             }
         } }
+        mediaScope.launch {
+            app.absentmotion.library.PreviewImageOptimization.enabled.drop(1).collect { refreshMedia() }
+        }
     }
     @Volatile private var effectJob: Job? = null
 
@@ -482,14 +487,16 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         if (drawing != null && next.node !== mediaScene?.node) NativeEngine.nativeStopPreview()
         pendingScene.set(next)
         val budget = app.absentmotion.media.ModelDetail.budget.value
-        val fresh = next.node !== walkNode || budget != walkBudget
+        val previewOpt = app.absentmotion.library.PreviewImageOptimization.enabled.value
+        val fresh = next.node !== walkNode || budget != walkBudget || previewOpt != walkPreviewOpt
         if (fresh) {
             val scan = next.node.walkForEngine()
             walkNode = next.node
             walkBudget = budget
+            walkPreviewOpt = previewOpt
             walkFonts = scan.fonts
             walkImages = scan.images
-            walkKey = listOf(scan.images, scan.models, scan.media, budget)
+            walkKey = listOf(scan.images, scan.models, scan.media, budget, previewOpt)
         }
         fonts?.let { library ->
             if (walkFonts != fontNames) {
@@ -853,7 +860,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         var shown: Scene? = null
         try {
             media?.pinned = document
-            media?.prepare(document)
+            media?.prepare(document, fullResolution = true)
             withContext(dispatcher) {
                 check(!closed) { "engine closed" }
                 applyPending()
@@ -881,6 +888,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                     finally { capturing = false }
                 }
             } finally {
+                if (app.absentmotion.library.PreviewImageOptimization.enabled.value) refreshMedia()
                 videos?.resumePreview()
                 requestRender()
             }
@@ -923,7 +931,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     suspend fun <T> exportSession(document: Scene, smoothing: Smoothing = Smoothing(), fps: Int = 0, preview: Boolean = false,
                                   block: suspend ExportSession.() -> T): T = captureLock.withLock {
         if (app.absentmotion.editor.PreviewCache.phase != app.absentmotion.editor.PreviewCache.Phase.Rendering) app.absentmotion.editor.PreviewCache.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
-        withContext(dispatcher) { if (!closed) runCatching { engine?.trim() } }
+        if (!preview) withContext(dispatcher) { if (!closed) runCatching { engine?.trim() } }
         awaitMedia()
         fontJob?.join()
         ensureEffects()
@@ -937,7 +945,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
             held = videos?.hold()
             held?.join()
             media?.pinned = document
-            media?.prepare(document)
+            media?.prepare(document, fullResolution = !preview)
             videos?.suspendPreview()
             withContext(dispatcher) {
                 check(!closed) { "engine closed" }
@@ -959,6 +967,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                     finally { capturing = false; noPreview = target == 0L }
                 }
             } finally {
+                if (!preview && app.absentmotion.library.PreviewImageOptimization.enabled.value) refreshMedia()
                 if (noPreview) videos?.suspendPreview()
                 else mediaScene?.let { videos?.update(it, requestedView?.timeMs ?: 0, playing) }
                 withContext(NonCancellable) { videos?.settle()?.join() }

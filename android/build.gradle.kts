@@ -15,6 +15,7 @@ require(appAbi in setOf("arm64-v8a", "x86_64")) { "amAbi must be arm64-v8a or x8
 val toolVerificationOff = providers.gradleProperty("toolVerificationOff").orNull == "true"
 val testCopy = providers.gradleProperty("amTest").orNull == "true"
 val testModels = providers.gradleProperty("amTestModels").orNull?.takeIf { testCopy }
+val prebuiltNativeDir = providers.gradleProperty("prebuiltNativeDir").orNull?.takeIf { it.isNotBlank() }
 val testModelAssets = layout.buildDirectory.dir("generated/testModels")
 if (toolVerificationOff && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) || it.contains("bundle", ignoreCase = true) || it == "build" || it == "assemble" }) {
     throw GradleException("toolVerificationOff is for debug builds only: release builds always check tool signatures")
@@ -32,27 +33,33 @@ android {
         ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db", "!picasa.ini", "!*~", "!absent_bg.abg")
     }
     compileSdk = 37
-    ndkVersion = "30.0.16248370"
+    if (prebuiltNativeDir == null) {
+        ndkVersion = "30.0.16248370"
+    }
 
     defaultConfig {
-        applicationId = if (testCopy) "app.absentmotion.test" else "app.absentmotion"
+        applicationId = if (testCopy) "app.unbalancedmotion.test" else "app.unbalancedmotion"
         if (testCopy) versionNameSuffix = "-test"
-        manifestPlaceholders["appLabel"] = if (testCopy) "AbsentMotion Test" else "AbsentMotion"
+        manifestPlaceholders["appLabel"] = if (testCopy) "Unbalanced Motion Test" else "Unbalanced Motion"
         minSdk = 33
         targetSdk = 37
         versionCode = appVersion.getProperty("versionCode").toInt()
         versionName = appVersion.getProperty("versionName")
         buildConfigField("boolean", "COMPATIBLE", "false")
         buildConfigField("boolean", "TOOL_VERIFY_OFF", "false")
-        externalNativeBuild {
-            cmake { arguments += listOf("-DANDROID_STL=c++_static") }
+        if (prebuiltNativeDir == null) {
+            externalNativeBuild {
+                cmake { arguments += listOf("-DANDROID_STL=c++_static") }
+            }
         }
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("../shared/cpp/CMakeLists.txt")
-            version = "3.31.6"
+    if (prebuiltNativeDir == null) {
+        externalNativeBuild {
+            cmake {
+                path = file("../shared/cpp/CMakeLists.txt")
+                version = "3.31.6"
+            }
         }
     }
 
@@ -117,7 +124,9 @@ android {
             minSdk = 26
             ndk { abiFilters += appAbi }
             buildConfigField("boolean", "COMPATIBLE", "true")
-            externalNativeBuild { cmake { arguments += "-DAM_COMPAT=ON" } }
+            if (prebuiltNativeDir == null) {
+                externalNativeBuild { cmake { arguments += "-DAM_COMPAT=ON" } }
+            }
         }
         create("compat32") {
             dimension = "distribution"
@@ -125,7 +134,9 @@ android {
             minSdk = 26
             ndk { abiFilters += "armeabi-v7a" }
             buildConfigField("boolean", "COMPATIBLE", "true")
-            externalNativeBuild { cmake { arguments += "-DAM_COMPAT=ON" } }
+            if (prebuiltNativeDir == null) {
+                externalNativeBuild { cmake { arguments += "-DAM_COMPAT=ON" } }
+            }
         }
     }
 
@@ -133,6 +144,7 @@ android {
         named("main") {
             kotlin.directories += "../shared/kotlin"
             res.directories += "../shared/res"
+            if (prebuiltNativeDir != null) jniLibs.directories += prebuiltNativeDir
             if (testModels != null) assets.directories += testModelAssets.get().asFile.path
         }
         named("compat") {

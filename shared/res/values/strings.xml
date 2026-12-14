@@ -3390,7 +3390,7 @@
     <string name="settings_discord_status_invalid">Invalid ID (must be 17–20 digits)</string>
     <string name="settings_discord_status_active">Active as Unbalanced Motion</string>
     <string name="settings_ui_scale">Interface scale</string>
-    <string name="settings_ui_scale_note">Adjust the size of buttons, panels, and text (100%–150%). Shortcuts: Ctrl+= / Ctrl+- / Ctrl+0.</string>
+    <string name="settings_ui_scale_note" formatted="false">Adjust the size of buttons, panels, and text (100%–150%). Shortcuts: Ctrl+= / Ctrl+- / Ctrl+0.</string>
     <string name="settings_gpu_status">Graphics card (GPU)</string>
     <string name="settings_gpu_active">Active · %1$s (Vulkan)</string>
     <string name="settings_gpu_software">Software rendering (CPU)</string>

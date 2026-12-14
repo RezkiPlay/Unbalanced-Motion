@@ -372,6 +372,11 @@ internal fun PreviewRows(settings: AppSettings) {
         SwitchRow(stringResource(R.string.settings_lighter_preview), settings.lighterPreview, enabled = true) { settings.lighterPreview = it }
         Divider(10.dp)
     }
+    if (!DESK) {
+        SwitchRow(stringResource(R.string.settings_preview_image_opt), settings.previewImageOptimize, enabled = true) { settings.previewImageOptimize = it }
+        Text(stringResource(R.string.settings_preview_image_opt_note), Modifier.padding(start = 15.dp, end = 15.dp, bottom = 8.dp), color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
+        Divider(10.dp)
+    }
     ChoicesBlock(R.string.preview_quality) {
         Choices(PreviewQuality.entries.map { it.label }, settings.previewQuality.ordinal) { settings.previewQuality = PreviewQuality.entries[it] }
     }

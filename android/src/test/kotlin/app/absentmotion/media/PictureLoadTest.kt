@@ -69,4 +69,17 @@ class PictureLoadTest {
             assertTrue("$side / $limit -> $sample", decoded * 4 >= minOf(side, limit) * 3 - 4)
         }
     }
+
+    @Test fun previewPictureBudgetShrinksManyHugeImagesWithoutHurtingSmallOnes() {
+        val twelve4k = (1..12).associate { "file:///img$it.png" to (4096 to 4096) }
+        val shrunk = planPreviewPictureLimits(twelve4k, maxTexture = 16384)
+        val totalVram = shrunk.values.sumOf { it.toLong() * it * 4L }
+        assertTrue("Expected total VRAM <= 104 MiB, got $totalVram", totalVram <= (104L shl 20))
+        assertTrue("Expected shrunk side < 2048, got ${shrunk.values.first()}", shrunk.values.first() < 2048)
+
+        val mixed = mapOf("file:///small.png" to (128 to 128), "file:///hd.png" to (1920 to 1080))
+        val kept = planPreviewPictureLimits(mixed, maxTexture = 16384)
+        assertEquals(128, kept["file:///small.png"])
+        assertEquals(1920, kept["file:///hd.png"])
+    }
 }

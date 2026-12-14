@@ -48,7 +48,7 @@ private const val DISK_RESERVE = 1024 * MIB
 private const val CACHE_PREFIX = "preview-cache-"
 private const val MAX_SIDE = 1920
 private const val ESTIMATE_PER_MILLE = 150L
-private const val QUALITY = 85
+private const val QUALITY = 80
 private const val AHEAD = 2
 private const val POOL = AHEAD + 3
 private const val TAG = "AMCache"
@@ -365,7 +365,7 @@ object PreviewCache {
     private var slowUntilNs = 0L
     @Volatile private var interactionNs = 0L
     fun interaction() { interactionNs = System.nanoTime() }
-    val idleMs: Long get() = if (PlatformFeatures.desktop) 1_000L else 2_000L
+    val idleMs: Long get() = if (PlatformFeatures.desktop) 1_000L else 1_500L
     fun idle(): Boolean = System.nanoTime() - interactionNs >= idleMs * 1_000_000L
 
     suspend fun follow(next: CacheKey) {
@@ -430,7 +430,7 @@ object PreviewCache {
                 index++
                 currentCoroutineContext().ensureActive()
                 if (!current()) return
-                val stored = withContext(Dispatchers.Default) { if (encoder == null) pixels.also { flattenOnChecker(it, width, height, cell) } else encoder.encode(pixels, cell, true) } ?: return
+                val stored = withContext(Dispatchers.Default) { if (encoder == null) pixels.also { flattenOnChecker(it, width, height, cell) } else encoder.encode(pixels, cell, false) } ?: return
                 if (!current()) return
                 while (!built.put(frame, stored)) if (!built.evictFarther(at, frame)) { revise(force = true); return }
                 revise()
@@ -540,7 +540,7 @@ object PreviewCache {
                 val ms = (System.nanoTime() - started) / 1e6
                 val per = built.count.coerceAtLeast(1)
                 Log.i(TAG, "render %s frames=%d of %d size=%dx%d bytes=%d avg=%d budget=%d ms=%.0f perFrame=%.1f still=%.1f encode=%.1f".format(
-                    outcome, built.count, range.count(), width, height, built.bytes, built.bytes / per, budget, ms, ms / per, stillNs / 1e6 / per, encodeNs / 1e6 / per))
+                    outcome, built.count, range.count(), width, height, built.bytes, built.bytes / per, budget, ms, ms / per, stillNs / 1e6 / per, encodeNs.get() / 1e6 / per))
                 finish(app, next.copy(resources = resources), built, width, height, outcome, scene.lastFrame, scene.fps)
             } finally {
                 if (building === made) building = null
@@ -563,49 +563,64 @@ object PreviewCache {
     }
 
     @Volatile private var stillNs = 0L
-    @Volatile private var encodeNs = 0L
+    private val encodeNs = java.util.concurrent.atomic.AtomicLong()
 
     private suspend fun renderFrames(engine: EngineThread, scene: Scene, range: IntRange, expected: Int, total: Int, width: Int, height: Int, cell: Float, accurateBlur: Boolean, built: FrameStore,
                                      ready: (Long) -> Unit): Outcome =
         engine.exportSession(scene, Smoothing(), scene.fps, preview = true) {
             ready(engine.mediaRevision.value)
             stillNs = 0L
-            encodeNs = 0L
-            val encoders = if (built.raw) emptyArray() else arrayOf(Encoder(width, height), Encoder(width, height))
+            encodeNs.set(0L)
+            val workers = if (built.raw) 2 else Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            val encoders = if (built.raw) emptyArray() else Array(workers) { Encoder(width, height) }
             try {
                 coroutineScope {
-                    var pending: Deferred<ByteArray?>? = null
-                    suspend fun keep(): Outcome? {
-                        val previous = pending ?: return null
-                        pending = null
-                        val bytes = previous.await() ?: return Outcome.Failed
+                    val inFlight = ArrayDeque<Deferred<ByteArray?>>(workers)
+                    fun cancelInFlight() {
+                        inFlight.forEach { it.cancel() }
+                        inFlight.clear()
+                    }
+                    suspend fun drainOne(): Outcome? {
+                        val oldest = inFlight.removeFirstOrNull() ?: return null
+                        val bytes = oldest.await() ?: return Outcome.Failed
                         if (!built.add(bytes)) return Outcome.Full
                         val fit = if (built.bytes > 0) (built.budget.toDouble() * built.count / built.bytes).toInt() else expected
                         progress = (built.count.toFloat() / fit.coerceIn(1, total)).coerceAtMost(0.99f)
                         return null
                     }
+                    suspend fun drainAll(): Outcome? {
+                        while (inFlight.isNotEmpty()) drainOne()?.let { cancelInFlight(); return it }
+                        return null
+                    }
                     for ((index, frame) in range.withIndex()) {
-                        if (stopRequested) return@coroutineScope keep() ?: Outcome.Stopped
-                        if (!heapRoom(width.toLong() * height * 12)) return@coroutineScope keep() ?: Outcome.Full
+                        if (stopRequested) return@coroutineScope drainAll() ?: Outcome.Stopped
+                        val neededBytes = width.toLong() * height * 4L * (inFlight.size + 4L)
+                        if (!heapRoom(neededBytes)) {
+                            drainAll()?.let { return@coroutineScope it }
+                            if (!heapRoom(width.toLong() * height * 12)) return@coroutineScope Outcome.Full
+                        }
                         val started = System.nanoTime()
                         val pixels = previewStill(scene.frameStart(frame), width, height, accurateBlur)
                         stillNs += System.nanoTime() - started
-                        keep()?.let { return@coroutineScope it }
-                        if (pixels == null) return@coroutineScope Outcome.Failed
+                        if (inFlight.size >= workers) drainOne()?.let { cancelInFlight(); return@coroutineScope it }
+                        if (pixels == null) {
+                            cancelInFlight()
+                            return@coroutineScope Outcome.Failed
+                        }
                         if (built.raw) {
-                            pending = async(Dispatchers.Default) {
+                            inFlight.addLast(async(Dispatchers.Default) {
                                 val began = System.nanoTime()
-                                pixels.also { flattenOnChecker(it, width, height, cell) }.also { encodeNs += System.nanoTime() - began }
-                            }
+                                pixels.also { flattenOnChecker(it, width, height, cell) }.also { encodeNs.addAndGet(System.nanoTime() - began) }
+                            })
                         } else {
-                            val encoder = encoders[index and 1]
-                            pending = async(Dispatchers.Default) {
+                            val encoder = encoders[index % workers]
+                            inFlight.addLast(async(Dispatchers.Default) {
                                 val began = System.nanoTime()
-                                encoder.encode(pixels, cell).also { encodeNs += System.nanoTime() - began }
-                            }
+                                encoder.encode(pixels, cell).also { encodeNs.addAndGet(System.nanoTime() - began) }
+                            })
                         }
                     }
-                    keep() ?: Outcome.Done
+                    drainAll() ?: Outcome.Done
                 }
             } finally {
                 encoders.forEach { it.bitmap.recycle() }
