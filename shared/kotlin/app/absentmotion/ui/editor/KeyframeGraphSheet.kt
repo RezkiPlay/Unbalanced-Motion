@@ -104,14 +104,14 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
         ((state.sampleMs - layer.startTime).toFloat() / (layer.endTime - layer.startTime).coerceAtLeast(1)).coerceIn(0f, 1f)
     }
     val segCount = (keys.size - 1).coerceAtLeast(0)
-    var selectedSegment by remember(layer.id, activeTrack) {
+    var selectedSegment by remember(layer.id, activeTrack?.ref, activeTrack?.component) {
         val initial = if (segCount <= 0) 0 else {
             (0 until segCount).indexOfFirst { playheadT >= keys[it].t && playheadT <= keys[it + 1].t }.takeIf { it >= 0 } ?: 0
         }
         mutableIntStateOf(initial)
     }
     if (segCount > 0 && selectedSegment !in 0 until segCount) selectedSegment = segCount - 1
-    var selectedKey by remember(layer.id, activeTrack) { mutableIntStateOf(0) }
+    var selectedKey by remember(layer.id, activeTrack?.ref, activeTrack?.component) { mutableIntStateOf(0) }
     if (keys.isNotEmpty() && selectedKey !in keys.indices) selectedKey = keys.lastIndex
 
     val currentSegmentEasing = if (segCount > 0) keys[selectedSegment + 1].easing else Easing.Linear
@@ -193,7 +193,11 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                 }
 
                 // Interactive Graph Canvas
-                val curve = remember(keys) { KeyframeGraph.sampleValueCurve(keys, 48) }
+                val segmentCurves = remember(keys) {
+                    if (keys.size < 2) emptyList()
+                    else (0 until keys.lastIndex).map { seg -> KeyframeGraph.sampleValueCurve(listOf(keys[seg], keys[seg + 1]), 48) }
+                }
+                val curve = remember(segmentCurves) { segmentCurves.flatten() }
                 val speedSegments = remember(keys, dur) { KeyframeGraph.sampleSpeedCurve(keys, dur, 48) }
                 val activeSpeedHandles = remember(keys, selectedSegment, dur) {
                     KeyframeGraph.speedHandlesOf(keys[selectedSegment], keys[selectedSegment + 1], dur)
@@ -234,6 +238,7 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                 val liveSpeedMax by rememberUpdatedState(speedMax)
                 val liveDur by rememberUpdatedState(dur)
                 val liveTrack by rememberUpdatedState(activeTrack)
+                val liveLayer by rememberUpdatedState(layer)
 
                 val textMeasurer = rememberTextMeasurer()
                 val labelStyle = remember { TextStyle(color = Color(0xFF9EA5B5), fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
@@ -317,7 +322,7 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                                             tappedT >= curKeys[i].t && tappedT <= curKeys[i + 1].t
                                         }
                                         if (hitSeg >= 0) selectedSegment = hitSeg
-                                        state.frame = state.scene.frameAt(layer.timeOf(tappedT))
+                                        state.frame = state.scene.frameAt(liveLayer.timeOf(tappedT))
                                     } else {
                                         if (curMode == GraphMode.Value) frozenValueBounds = liveValueBounds
                                         else frozenSpeedMax = liveSpeedMax
@@ -333,14 +338,14 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                                             when (val k = kind) {
                                                 is DragKind.Scrub -> {
                                                     val nt = tOf(pos.x)
-                                                    state.frame = state.scene.frameAt(layer.timeOf(nt))
+                                                    state.frame = state.scene.frameAt(liveLayer.timeOf(nt))
                                                 }
                                                 is DragKind.KeyframeDot -> {
                                                     val (yMin, yMax) = frozenValueBounds ?: liveValueBounds
                                                     val nt = tOf(pos.x)
                                                     val nv = yMin + ((padT + plotH - pos.y) / plotH) * (yMax - yMin)
                                                     state.edit(GRAPH_DRAG_KEY) { s ->
-                                                        s.update(layer.id) { cur ->
+                                                        s.update(liveLayer.id) { cur ->
                                                             KeyframeGraph.updateKeyframe(cur, tr.ref, tr.component, k.keyIndex, nt, nv)
                                                         }
                                                     }
@@ -362,7 +367,11 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                                                         val y2 = if (abs(dv) > 1e-4f) ((vVal - a.value) / dv).coerceIn(-2.0f, 3.0f) else bez[3]
                                                         Easing("cubicBezier", listOf(bez[0], bez[1], u, y2))
                                                     }
-                                                    applyEasingToSelected(nextEasing, GRAPH_DRAG_KEY)
+                                                    state.edit(GRAPH_DRAG_KEY) { s ->
+                                                        s.update(liveLayer.id) { cur ->
+                                                            KeyframeGraph.updateSegmentEasing(cur, tr.ref, k.segment, nextEasing)
+                                                        }
+                                                    }
                                                 }
                                                 is DragKind.SpeedHandle -> {
                                                     if (k.segment + 1 >= ks.size) return@drag
@@ -381,7 +390,11 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                                                         val inf = ((b.t - tPos) / dt).coerceIn(0.02f, 0.98f)
                                                         KeyframeGraph.easingFromSpeedHandles(sh.outInfluence, sh.outSpeed, inf, speedVal, sh.avgSpeed)
                                                     }
-                                                    applyEasingToSelected(nextEasing, GRAPH_DRAG_KEY)
+                                                    state.edit(GRAPH_DRAG_KEY) { s ->
+                                                        s.update(liveLayer.id) { cur ->
+                                                            KeyframeGraph.updateSegmentEasing(cur, tr.ref, k.segment, nextEasing)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -460,9 +473,7 @@ internal fun KeyframeGraphSheet(state: EditorState, layer: Layer, onClose: () ->
                             fun yOf(v: Float) = plotB - ((v - yMin) / (yMax - yMin).coerceAtLeast(1e-4f)) * plotH
 
                             // Draw each segment individually so selected segment shines in Am.Accent
-                            for (seg in 0 until segCount) {
-                                val segKeys = listOf(keys[seg], keys[seg + 1])
-                                val pts = KeyframeGraph.sampleValueCurve(segKeys, 48)
+                            segmentCurves.forEachIndexed { seg, pts ->
                                 if (pts.size >= 2) {
                                     val path = Path()
                                     pts.forEachIndexed { idx, p ->

@@ -87,15 +87,17 @@ fun previewRange(lastFrame: Int, playhead: Int, budget: Long, width: Int, height
     renderRange(lastFrame, playhead, framesThatFit(budget, width, height))
 
 fun flattenOnChecker(rgba: ByteArray, width: Int, height: Int, cell: Float): Boolean {
+    val total = width * height * 4
+    var scan = 3
+    while (scan < total && rgba[scan] == (-1).toByte()) scan += 4
+    if (scan >= total) return false
     val size = cell.coerceAtLeast(1f)
-    var translucent = false
     var i = 3
     for (y in 0 until height) {
         val row = ((height - y - 0.5f) / size).toInt()
         for (x in 0 until width) {
             val a = rgba[i].toInt() and 0xff
             if (a != 0xff) {
-                translucent = true
                 val base = if ((((x + 0.5f) / size).toInt() + row) and 1 == 1) 0xcc else 0xe5
                 for (c in 1..3) rgba[i - c] = (((rgba[i - c].toInt() and 0xff) * a + base * (255 - a) + 127) / 255).toByte()
                 rgba[i] = -1
@@ -103,7 +105,7 @@ fun flattenOnChecker(rgba: ByteArray, width: Int, height: Int, cell: Float): Boo
             i += 4
         }
     }
-    return translucent
+    return true
 }
 
 class FrameStore(val first: Int, val budget: Long, private val file: java.io.File? = null, val raw: Boolean = false) : java.io.Closeable {

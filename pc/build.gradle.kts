@@ -141,19 +141,20 @@ compose.desktop {
                 fileAssociation("text/xml", "xml", "Unbalanced Motion scene")
             }
             if (!isMac) vendor = "Unbalanced Motion"
+            description = "Unbalanced Motion"
             windows {
                 iconFile.set(file("../windows/AbsentMotion.ico"))
             }
             linux {
-                packageName = "absentmotion"
+                packageName = "unbalancedmotion"
                 iconFile.set(file("../linux/AbsentMotion.png"))
                 shortcut = true
                 menuGroup = "AudioVideo;Video"
                 appCategory = "video"
-                debMaintainer = "noreply@absentmotion.invalid"
-                fileAssociation("application/x-absentmotion-project", "absproj", "AbsentMotion project")
-                fileAssociation("application/x-absentmotion-project", "amproj", "AbsentMotion project")
-                fileAssociation("text/xml", "xml", "AbsentMotion scene")
+                debMaintainer = "noreply@unbalancedmotion.invalid"
+                fileAssociation("application/x-absentmotion-project", "absproj", "Unbalanced Motion project")
+                fileAssociation("application/x-absentmotion-project", "amproj", "Alight Motion project")
+                fileAssociation("text/xml", "xml", "Unbalanced Motion scene")
             }
             appResourcesRootDir.set(project.layout.buildDirectory.dir("app-resources"))
         }

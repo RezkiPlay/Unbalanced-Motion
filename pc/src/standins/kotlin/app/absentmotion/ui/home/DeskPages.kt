@@ -108,8 +108,7 @@ private fun AboutBody(onLicences: () -> Unit, onWhatsNew: () -> Unit) {
             Icon(HomeIcons.ChevronRight, null, Modifier.size(24.dp), tint = Am.HomeMid)
         }
         Spacer(Modifier.height(4.dp))
-        AboutLink(stringResource(R.string.project_home_page), HOME_PAGE) { runCatching { links.openUri(it) } }
-        AboutLink(stringResource(R.string.about_website), WEBSITE) { runCatching { links.openUri(it) } }
+        AboutLink(stringResource(R.string.project_home_page), UNBALANCED_HOME_PAGE) { runCatching { links.openUri(it) } }
     }
 }
 

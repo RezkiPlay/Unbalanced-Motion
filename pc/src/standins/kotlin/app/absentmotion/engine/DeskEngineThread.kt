@@ -694,7 +694,7 @@ class EngineThread(private val background: Int, private val context: Context? = 
                 applyPending(timeMs)
                 shown = shownScene
                 capturing = true
-                app.absentmotion.pc.engine.DesktopNative.ffampFullFrames(true)
+                if (fullResolution) app.absentmotion.pc.engine.DesktopNative.ffampFullFrames(true)
                 installScene(document, timeMs)
             }
             block()
@@ -703,10 +703,12 @@ class EngineThread(private val background: Int, private val context: Context? = 
                 try { shown?.let { val at = view?.timeMs ?: 0; installScene(it, at); preparedAt = at } }
                 finally {
                     capturing = false
-                    app.absentmotion.pc.engine.DesktopNative.ffampFullFrames(false)
+                    if (fullResolution) app.absentmotion.pc.engine.DesktopNative.ffampFullFrames(false)
                 }
             }
-            withContext(NonCancellable) { if (!closed && (mediaScene != null || engine != null)) loadMedia(mediaScene ?: NoMedia, announce = false, fullResolution = false) }
+            if (fullResolution || document.node !== mediaScene?.node) {
+                withContext(NonCancellable) { if (!closed && (mediaScene != null || engine != null)) loadMedia(mediaScene ?: NoMedia, announce = false, fullResolution = false) }
+            }
             requestRender()
         }
     }
@@ -721,7 +723,7 @@ class EngineThread(private val background: Int, private val context: Context? = 
         }
     }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; false }
 
-    inner class ExportSession internal constructor(private val document: Scene, private val interpolation: DeskInterpolation?) {
+    inner class ExportSession internal constructor(private val document: Scene, private val interpolation: DeskInterpolation?, private val fullResolution: Boolean = true) {
         suspend fun still(timeMs: Int, width: Int, height: Int): ByteArray? = withContext(dispatcher) {
             app.absentmotion.platform.withAutoReleasePool { applyFonts(timeMs); syncVideo(document, timeMs, strict = true) }
             interpolation?.apply(document, timeMs, engine())
@@ -779,7 +781,7 @@ class EngineThread(private val background: Int, private val context: Context? = 
             }
             installScene(document, 0)
             textTime = 0
-            loadMedia(document, announce = false)
+            loadMedia(document, announce = false, fullResolution = fullResolution)
             context?.let { loadProxies(it, document) }
             return true
         }
@@ -816,7 +818,7 @@ class EngineThread(private val background: Int, private val context: Context? = 
     suspend fun <T> exportSession(document: Scene, smoothing: Smoothing = Smoothing(), fps: Int = 0, preview: Boolean = false, block: suspend ExportSession.() -> T): T =
         withDocument(document, 0, fullResolution = !preview) {
             val interpolation = if (smoothing.active) DeskInterpolation.open(checkNotNull(context), smoothing, fps) else null
-            val session = ExportSession(document, interpolation)
+            val session = ExportSession(document, interpolation, fullResolution = !preview)
             try { session.block() } finally {
                 interpolation?.close()
                 if (session.processor) {

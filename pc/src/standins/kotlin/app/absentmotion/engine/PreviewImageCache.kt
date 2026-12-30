@@ -39,6 +39,8 @@ internal object PreviewImageCache {
     private const val DISK_CACHE_TARGET = 192L shl 20
     private val SKIP_EXTENSIONS = setOf("gif", "svg")
     private val locks = ConcurrentHashMap<String, Any>()
+    private val boundsCache = ConcurrentHashMap<String, Size>()
+    private const val MAX_BOUNDS_CACHE = 2048
 
     data class Size(val width: Int, val height: Int)
 
@@ -99,6 +101,8 @@ internal object PreviewImageCache {
 
     fun probeBounds(file: File): Size? {
         if (!file.isFile || file.extension.lowercase() in SKIP_EXTENSIONS) return null
+        val cacheKey = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+        boundsCache[cacheKey]?.let { return it }
         val fromImageIo = runCatching {
             ImageIO.createImageInputStream(file)?.use { stream ->
                 ImageIO.getImageReaders(stream).asSequence().firstOrNull()?.let { reader ->
@@ -113,14 +117,18 @@ internal object PreviewImageCache {
                 }
             }
         }.getOrNull()
-        if (fromImageIo != null) return fromImageIo
-        return runCatching {
+        val found = fromImageIo ?: runCatching {
             Data.makeFromBytes(file.readBytes()).use { data ->
                 Codec.makeFromData(data).use { codec ->
                     if (codec.width > 0 && codec.height > 0) Size(codec.width, codec.height) else null
                 }
             }
         }.getOrNull()
+        if (found != null) {
+            if (boundsCache.size >= MAX_BOUNDS_CACHE) boundsCache.clear()
+            boundsCache[cacheKey] = found
+        }
+        return found
     }
 
     fun proxyFile(file: File, target: Size, raw: Boolean, cacheRoot: File): File {

@@ -115,10 +115,14 @@ internal fun ExpressionSheet(state: EditorState, layer: Layer, onClose: () -> Un
                     Text(layer.shownName(), Modifier.padding(top = 2.dp), color = Am.OnDarkDim, fontSize = 13.sp, maxLines = 1)
 
                     Text(stringResource(R.string.expr_property), Modifier.padding(top = 10.dp), color = Am.OnDarkDim, fontSize = 12.sp)
+                    val activeTargets = remember(layer.node, choices) {
+                        choices.filter { c ->
+                            ExpressionEngine.expressionFor(layer, c.target) != null || ExpressionEngine.activeLink(layer, c.target) != null
+                        }.mapTo(HashSet()) { it.target }
+                    }
                     Row(Modifier.fillMaxWidth().height(34.dp).horizontalScroll(rememberScrollState()).padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
                         choices.forEachIndexed { idx, c ->
-                            val has = ExpressionEngine.expressionFor(layer, c.target) != null || ExpressionEngine.activeLink(layer, c.target) != null
-                            val tag = if (has) "${c.label} •" else c.label
+                            val tag = if (c.target in activeTargets) "${c.label} •" else c.label
                             RampChip(tag, true, idx == choiceIdx) { choiceIdx = idx }
                         }
                     }
@@ -192,9 +196,8 @@ internal fun ExpressionSheet(state: EditorState, layer: Layer, onClose: () -> Un
                             Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
                                 Action(stringResource(R.string.cancel), Modifier.weight(1f), onClick = onClose)
                                 Action(stringResource(R.string.expr_slider_create), Modifier.weight(1f), primary = true) {
-                                    val newId = state.addSliderControlLayer()
+                                    val newId = state.addSliderControlLayer(select = false)
                                     sliderLayerId = newId
-                                    state.selectedId = layer.id
                                 }
                             }
                         } else {

@@ -631,15 +631,16 @@ object ExpressionEngine {
         val defaults = defaultVectorFor(scene, target.ref)
         val fps = scene.fps.coerceIn(10, 120)
         val lengthMs = (layer.endTime - layer.startTime).coerceAtLeast(1)
+        val sampleFps = if (lengthMs > 5000) minOf(fps, 30) else fps
         val durationSec = lengthMs / 1000.0
-        val frameCount = ((lengthMs.toDouble() * fps) / 1000.0).roundToInt().coerceIn(2, 3600)
+        val frameCount = ((lengthMs.toDouble() * sampleFps) / 1000.0).roundToInt().coerceIn(2, 1800)
 
         // Read existing non-target components from live element so applying X doesn't erase Y expression!
         val currentElement = rawLayer.element(target.ref)
         val keys = ArrayList<Keyframe>(frameCount + 1)
         for (f in 0..frameCount) {
             val t = (f.toFloat() / frameCount.toFloat()).coerceIn(0f, 1f)
-            val ms = layer.startTime + (f * 1000.0 / fps).roundToInt()
+            val ms = layer.startTime + (f * 1000.0 / sampleFps).roundToInt()
             val ctx = ExpressionEvalContext(
                 scene = scene,
                 layer = rawLayer,
@@ -676,7 +677,13 @@ object ExpressionEngine {
             it.name == EXPR_TAG && "${it["kind"]}:${it["effect"]}:${it["property"]}:${it["component"]}" == key
         } + exprNode
 
-        val elem = (layer.element(target.ref) ?: XmlNode(target.ref.name)).withKeyframes(keys)
+        val baseElem = layer.element(target.ref) ?: if (target.ref.kind == PropRef.Kind.Effect) {
+            val propType = when (defaults.size) { 2 -> "vec2"; 3 -> "vec3"; else -> "float" }
+            XmlNode("property", linkedMapOf("name" to target.ref.name, "type" to propType))
+        } else {
+            XmlNode(target.ref.name)
+        }
+        val elem = baseElem.withKeyframes(keys)
         // Clear any live ValueLink on this component since expression overrides it
         val updatedLayer = layer.copy(node = layer.node.copy(children = cleanedChildren))
             .withElement(target.ref, elem)
@@ -691,19 +698,22 @@ object ExpressionEngine {
         val remainingExprs = layer.node.children.filterNot {
             it.name == EXPR_TAG && "${it["kind"]}:${it["effect"]}:${it["property"]}:${it["component"]}" == key
         }
-        val otherOnSameRef = remainingExprs.any {
-            it.name == EXPR_TAG && it["kind"] == target.ref.kind.name && it["property"] == target.ref.name && (it["effect"]?.toIntOrNull() ?: -1) == target.ref.effectIndex
-        }
+        val siblingsOnSameRef = expressionsOf(layer).filter { it.ref == target.ref && it.component != target.component }
         var updated = layer.copy(node = layer.node.copy(children = remainingExprs))
         val backupKey = "${target.ref.kind.name}:${target.ref.effectIndex}:${target.ref.name}"
-        if (!otherOnSameRef) {
-            val backup = updated.backupElement(target.ref)
-            if (backup != null) {
-                updated = updated.withElement(target.ref, backup)
-            }
-            updated = updated.copy(node = updated.node.copy(children = updated.node.children.filterNot { it.name == EXPR_BACKUP_TAG && it["key"] == backupKey }))
+        val backup = updated.backupElement(target.ref)
+        if (backup != null) {
+            updated = updated.withElement(target.ref, backup)
         }
-        return scene.update(layerId) { updated }
+        if (siblingsOnSameRef.isEmpty()) {
+            updated = updated.copy(node = updated.node.copy(children = updated.node.children.filterNot { it.name == EXPR_BACKUP_TAG && it["key"] == backupKey }))
+            return scene.update(layerId) { updated }
+        }
+        var rebuilt = scene.update(layerId) { updated }
+        for (sib in siblingsOnSameRef) {
+            rebuilt = applyExpression(rebuilt, layerId, NumberRef(sib.ref, sib.component), sib.formula).getOrDefault(rebuilt)
+        }
+        return rebuilt
     }
 
     fun recalculateAll(scene: Scene): Scene {

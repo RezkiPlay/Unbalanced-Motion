@@ -210,7 +210,7 @@ fun EditorState.addShakeLayer() {
     panel = EditorPanel.Effects
 }
 
-fun EditorState.addSliderControlLayer(): Long {
+fun EditorState.addSliderControlLayer(select: Boolean = true): Long {
     val id = scene.freeLayerId()
     val attrs = linkedMapOf(
         "id" to "$id",
@@ -228,18 +228,21 @@ fun EditorState.addSliderControlLayer(): Long {
             XmlNode("property", mapOf("name" to "slider4", "type" to "float", "value" to "0.000000")),
         ),
     )
-    addAndSelect(
-        XmlNode(
-            "nullobj",
-            attrs,
-            listOf(
-                XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)))))),
-                sliderFx,
-            ),
+    val node = XmlNode(
+        "nullobj",
+        attrs,
+        listOf(
+            XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)))))),
+            sliderFx,
         ),
     )
-    effectIndex = 0
-    panel = EditorPanel.Effects
+    if (select) {
+        addAndSelect(node)
+        effectIndex = 0
+        panel = EditorPanel.Effects
+    } else {
+        edit { it.add(Layer(node)) }
+    }
     return id
 }
 

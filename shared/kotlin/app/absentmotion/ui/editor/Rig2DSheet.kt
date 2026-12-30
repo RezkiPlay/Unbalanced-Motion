@@ -203,14 +203,23 @@ internal fun Rig2DSheet(state: EditorState, layer: Layer, onClose: () -> Unit) {
                                 Text(stringResource(R.string.rig2d_ik_upper), Modifier.padding(top = 12.dp), color = Am.OnDarkDim, fontSize = 12.sp)
                                 Row(Modifier.fillMaxWidth().height(34.dp).horizontalScroll(rememberScrollState()).padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
                                     for (cand in candidateLayers) {
-                                        RampChip(cand.shownName(), true, cand.id == upperId) { upperId = cand.id }
+                                        RampChip(cand.shownName(), true, cand.id == upperId) {
+                                            upperId = cand.id
+                                            if (lowerId == cand.id) {
+                                                lowerId = candidateLayers.firstOrNull { it.id != cand.id }?.id ?: cand.id
+                                            }
+                                            if (endId == cand.id || endId == lowerId) endId = null
+                                        }
                                     }
                                 }
 
                                 Text(stringResource(R.string.rig2d_ik_lower), Modifier.padding(top = 10.dp), color = Am.OnDarkDim, fontSize = 12.sp)
                                 Row(Modifier.fillMaxWidth().height(34.dp).horizontalScroll(rememberScrollState()).padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
                                     for (cand in candidateLayers.filter { it.id != upperId }) {
-                                        RampChip(cand.shownName(), true, cand.id == lowerId) { lowerId = cand.id }
+                                        RampChip(cand.shownName(), true, cand.id == lowerId) {
+                                            lowerId = cand.id
+                                            if (endId == cand.id) endId = null
+                                        }
                                     }
                                 }
 

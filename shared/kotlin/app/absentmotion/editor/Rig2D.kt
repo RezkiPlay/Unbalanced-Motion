@@ -164,13 +164,14 @@ object Rig2D {
         val ref = propRefFor(settings.target)
         val lengthMs = (rawLayer.endTime - rawLayer.startTime).coerceAtLeast(1)
         val fps = scene.fps.coerceIn(10, 120)
-        val dt = 1.0 / fps
-        val frameCount = ((lengthMs.toDouble() * fps) / 1000.0).roundToInt().coerceIn(2, 3600)
+        val sampleFps = if (lengthMs > 5000) minOf(fps, 30) else fps
+        val dt = 1.0 / sampleFps
+        val frameCount = ((lengthMs.toDouble() * sampleFps) / 1000.0).roundToInt().coerceIn(2, 1800)
         val stiffness = settings.stiffness.toDouble().coerceIn(5.0, 400.0)
         val damping = settings.damping.toDouble().coerceIn(0.5, 60.0)
         val strength = settings.strength.toDouble().coerceIn(0.05, 5.0)
-        val delayFrames = ((settings.delayMs.coerceIn(0, 500) / 1000.0) * fps).roundToInt()
-        val substeps = 4
+        val delayFrames = ((settings.delayMs.coerceIn(0, 500) / 1000.0) * sampleFps).roundToInt()
+        val substeps = 8
         val subDt = dt / substeps
 
         val layer = rawLayer.ensureBackup(ref)
@@ -184,7 +185,7 @@ object Rig2D {
             val pY = DoubleArray(frameCount + 1)
             val pRot = DoubleArray(frameCount + 1)
             for (f in 0..frameCount) {
-                val ms = rawLayer.startTime + (f * 1000.0 / fps).roundToInt()
+                val ms = rawLayer.startTime + (f * 1000.0 / sampleFps).roundToInt()
                 val pl = scene.place(parent, ms)
                 pX[f] = pl.x.toDouble()
                 pY[f] = pl.y.toDouble()
@@ -253,7 +254,7 @@ object Rig2D {
             // SelfSpring: critically/under-damped spring tracking layer's own base animation
             val defaults = when (settings.target) {
                 Physics2DTarget.Rotation -> floatArrayOf(0f)
-                Physics2DTarget.Position -> floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)
+                Physics2DTarget.Position -> if (parent != null) floatArrayOf(0f, 0f, 0f) else floatArrayOf(scene.width / 2f, scene.height / 2f, 0f)
                 Physics2DTarget.SquashStretch -> floatArrayOf(1f, 1f)
             }
             val dims = defaults.size
@@ -405,7 +406,8 @@ object Rig2D {
         val startMs = maxOf(minOf(upper.startTime, lower.startTime), targetLayer.startTime)
         val endMs = minOf(maxOf(upper.endTime, lower.endTime), targetLayer.endTime).coerceAtLeast(startMs + 1)
         val fps = scene.fps.coerceIn(10, 120)
-        val frameCount = (((endMs - startMs).toDouble() * fps) / 1000.0).roundToInt().coerceIn(1, 3600)
+        val sampleFps = if (endMs - startMs > 5000) minOf(fps, 30) else fps
+        val frameCount = (((endMs - startMs).toDouble() * sampleFps) / 1000.0).roundToInt().coerceIn(1, 1800)
 
         val upperParent = upper.node["parent"]?.toLongOrNull()?.let { scene.layer(it) }
         val upperKeys = ArrayList<Keyframe>(frameCount + 1)
@@ -421,7 +423,7 @@ object Rig2D {
         val lowerLen = (lower.endTime - lower.startTime).coerceAtLeast(1).toFloat()
 
         for (f in 0..frameCount) {
-            val ms = startMs + (f * 1000.0 / fps).roundToInt()
+            val ms = startMs + (f * 1000.0 / sampleFps).roundToInt()
             val uPlace = scene.place(upper, ms)
             val tPlace = scene.place(targetLayer, ms)
             val parentWorldRot = upperParent?.let { scene.place(it, ms).rot } ?: 0f
@@ -463,13 +465,14 @@ object Rig2D {
         val target = scene.layer(targetId) ?: return scene
         val lengthMs = (layer.endTime - layer.startTime).coerceAtLeast(1)
         val fps = scene.fps.coerceIn(10, 120)
-        val frameCount = ((lengthMs.toDouble() * fps) / 1000.0).roundToInt().coerceIn(1, 3600)
+        val sampleFps = if (lengthMs > 5000) minOf(fps, 30) else fps
+        val frameCount = ((lengthMs.toDouble() * sampleFps) / 1000.0).roundToInt().coerceIn(1, 1800)
         val parent = layer.node["parent"]?.toLongOrNull()?.let { scene.layer(it) }
 
         val keys = ArrayList<Keyframe>(frameCount + 1)
         var prevRot: Float? = null
         for (f in 0..frameCount) {
-            val ms = layer.startTime + (f * 1000.0 / fps).roundToInt()
+            val ms = layer.startTime + (f * 1000.0 / sampleFps).roundToInt()
             val lp = scene.place(layer, ms)
             val tp = scene.place(target, ms)
             val parentRot = parent?.let { scene.place(it, ms).rot } ?: 0f

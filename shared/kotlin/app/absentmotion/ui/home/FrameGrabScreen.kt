@@ -52,7 +52,7 @@ internal fun FrameGrabScreen(state: EditorState, onClose: () -> Unit) {
     val atMs = remember { state.timeMs }
     val (width, height) = remember { state.scene.frameSize() }
     val name = remember {
-        val title = state.project.title.replace(UnsafeName, "").trim().take(60).ifEmpty { "AbsentMotion" }
+        val title = state.project.title.replace(UnsafeName, "").trim().take(60).ifEmpty { "Unbalanced Motion" }
         "$title ${clock(atMs * 1000L).replace(':', '.')}.png"
     }
     val file = remember { File(context.cacheDir, "frame-grab/$name") }

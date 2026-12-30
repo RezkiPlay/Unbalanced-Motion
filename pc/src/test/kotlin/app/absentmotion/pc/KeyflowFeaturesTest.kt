@@ -428,7 +428,16 @@ class KeyflowFeaturesTest {
         val midRot = rotKfs[rotKfs.size / 2].v.toFloat() // at t=0.5 (end of first pingpong return), should be near 0
         assertTrue("Expected pingpong return near 0 deg, got $midRot", abs(midRot) < 8f)
 
-        // 3. Remove expression restores original location cleanly
+        // 3. Multi-component expression removal: add Y expression alongside X, remove X, verify X restores to 320 while Y stays animated!
+        val wiggledXY = ExpressionEngine.applyExpression(wiggled, 1L, NumberRef(PropRef.Location, 1), "value + sin(time * 6) * 20").getOrThrow()
+        val onlyY = ExpressionEngine.removeExpression(wiggledXY, 1L, NumberRef(PropRef.Location, 0))
+        assertNull(ExpressionEngine.expressionFor(onlyY.layer(1L)!!, NumberRef(PropRef.Location, 0)))
+        assertEquals("value + sin(time * 6) * 20", ExpressionEngine.expressionFor(onlyY.layer(1L)!!, NumberRef(PropRef.Location, 1)))
+        val onlyYKfs = onlyY.layer(1L)!!.element(PropRef.Location)!!.keyframes
+        assertTrue(onlyYKfs.all { abs(it.v.split(',')[0].toFloat() - 320f) < 0.01f })
+        assertTrue(onlyYKfs.any { abs(it.v.split(',')[1].toFloat() - 180f) > 5f })
+
+        // 3b. Remove last expression restores original location cleanly
         val restored = ExpressionEngine.removeExpression(looped, 1L, NumberRef(PropRef.Location, 0))
         assertNull(ExpressionEngine.expressionFor(restored.layer(1L)!!, NumberRef(PropRef.Location, 0)))
         assertTrue(restored.layer(1L)!!.element(PropRef.Location)!!.keyframes.isEmpty())

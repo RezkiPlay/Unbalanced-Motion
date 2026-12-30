@@ -153,7 +153,7 @@ class DeskWindowTest {
             assertEquals(15, labels["Edit"]!!.size)
             assertTrue(labels["Edit"]!!.any { "Beat Markers" in it } && labels["Edit"]!!.any { "Beat Link" in it })
             assertTrue("-Paste Style" in labels["Edit"]!!)
-            assertEquals(listOf("AbsentMotion Help", "Check for Update", "Keyboard shortcuts", "About", "Crash Logs"), labels["Help"])
+            assertEquals(listOf("Unbalanced Motion Help", "Check for Update", "Keyboard shortcuts", "About", "Crash Logs"), labels["Help"])
         }
     }
 
@@ -188,7 +188,7 @@ class DeskWindowTest {
             shot("help-shortcuts-" + if (DeskOs.mac) "pc" else "mac")
             onAllNodesWithText("Contents", substring = false).onFirst().performClick()
             mainClock.advanceTimeBy(800)
-            onAllNodesWithText("AbsentMotion guide", substring = false).assertCountEquals(1)
+            onAllNodesWithText("Unbalanced Motion guide", substring = false).assertCountEquals(1)
             runOnIdle { app.settingsOpen = false }
             mainClock.advanceTimeBy(500)
             runBlocking { app.closeEditor() }

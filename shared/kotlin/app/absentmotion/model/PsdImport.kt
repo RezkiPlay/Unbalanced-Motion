@@ -204,6 +204,7 @@ object PsdParser {
                 for (rec in records) {
                     val w = (rec.right - rec.left).coerceAtLeast(0)
                     val h = (rec.bottom - rec.top).coerceAtLeast(0)
+                    val layerPixelsValid = w > 0 && h > 0 && w.toLong() * h.toLong() <= 64_000_000L
                     val channelPixels = HashMap<Int, ByteArray>()
                     var maskPixels: ByteArray? = null
                     for (ch in rec.channels) {
@@ -212,15 +213,15 @@ object PsdParser {
                         if (ch.id == -2) {
                             val mw = (rec.maskRight - rec.maskLeft).coerceAtLeast(0)
                             val mh = (rec.maskBottom - rec.maskTop).coerceAtLeast(0)
-                            if (rec.maskEnabled && mw > 0 && mh > 0 && chEnd - chStart >= 2) {
+                            if (rec.maskEnabled && mw > 0 && mh > 0 && mw.toLong() * mh.toLong() <= 64_000_000L && chEnd - chStart >= 2) {
                                 maskPixels = decodeChannel(r, chEnd, mw, mh, depth, psb)
                             }
-                        } else if (w > 0 && h > 0 && rec.sectionType == 0 && ch.id in setOf(-1, 0, 1, 2, 3) && chEnd - chStart >= 2) {
+                        } else if (layerPixelsValid && rec.sectionType == 0 && ch.id in setOf(-1, 0, 1, 2, 3) && chEnd - chStart >= 2) {
                             decodeChannel(r, chEnd, w, h, depth, psb)?.let { channelPixels[ch.id] = it }
                         }
                         r.pos = chEnd
                     }
-                    val rgba = if (rec.sectionType == 0 && w > 0 && h > 0) {
+                    val rgba = if (rec.sectionType == 0 && layerPixelsValid) {
                         assembleRgba(rec, w, h, colorMode, channelPixels, maskPixels)
                     } else null
                     decoded += rec to rgba
@@ -680,6 +681,7 @@ fun importPsdToScene(
 
     fun writePngFile(rgba: ByteArray, w: Int, h: Int, file: File) {
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bitmap.isPremultiplied = false
         try {
             bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
             file.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
